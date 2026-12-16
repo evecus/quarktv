@@ -63,7 +63,6 @@ object DanmakuApi {
     private fun normalizeBaseUrl(url: String): String {
         var u = url.trim()
         while (u.endsWith("/")) u = u.dropLast(1)
-        u = u.removeSuffix("/api/v2")
         if (u.endsWith("/87654321")) u = u.dropLast("/87654321".length)
         return u
     }
@@ -237,10 +236,9 @@ object DanmakuApi {
         if (body.trim().isEmpty()) return results
         try {
             val obj = JSONObject(body)
-            appendBuiltinResults(results, base, obj, "")
-            (obj.opt("bangumi") as? JSONObject)?.let {
-                appendBuiltinResults(results, base, it, firstStr(it, listOf("animeTitle", "title", "name")))
-            }
+            // 对齐原版：search/episodes 只返回 animes，不再解析顶层 episodes。
+            // 顶层与 animes 同时存在时同一批分集会被解析两遍（一遍带平台、一遍不带），
+            // 造成列表「有些有平台名、有些没有」。只认 animes 保证每项都带 animeTitle。
             for (key in listOf("animes", "anime", "data")) appendBuiltinAnimeResults(results, base, obj.opt(key))
         } catch (_: Exception) {
         }
