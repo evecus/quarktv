@@ -1,5 +1,27 @@
 package com.quarktv.app.danmaku
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -38,6 +60,7 @@ fun DanmuSettingsPanel() {
     var alpha by remember { mutableStateOf(DanmuSettings.alpha) }
     var randomColor by remember { mutableStateOf(DanmuSettings.randomColor) }
     var customApi by remember { mutableStateOf(DanmuSettings.customApi) }
+    var editingApi by remember { mutableStateOf(false) }
 
     fun apply(block: () -> Unit) {
         block()
@@ -79,16 +102,82 @@ fun DanmuSettingsPanel() {
             SegChip("内置", customApi.isEmpty()) {
                 apply { DanmuSettings.setCustomApi(""); customApi = "" }
             }
-            SegChip("自定义", customApi.isNotEmpty()) {
-                // 自定义地址用简单输入框不便在 TV 展示，这里保留入口，地址可在 danmu_api 里预置
-                customApi = DanmuSettings.customApi.ifEmpty { "https://" }
-                DanmuSettings.setCustomApi(customApi)
-                DanmakuManager.applySettings()
-            }
+            SegChip("自定义", customApi.isNotEmpty()) { editingApi = true }
         }
-        if (customApi.isNotEmpty() && customApi != "https://") {
-            Text(customApi, color = QuarkColors.TextSecondary,
-                style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(
+            "当前接口：" + customApi.ifEmpty { "内置（不可用时请选“自定义”）" },
+            color = QuarkColors.TextSecondary,
+            style = MaterialTheme.typography.labelSmall,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+
+    if (editingApi) {
+        ApiInputDialog(
+            initial = DanmuSettings.lastCustomApi,
+            onDismiss = { editingApi = false },
+            onSave = { input ->
+                apply { DanmuSettings.setCustomApi(input) }
+                customApi = DanmuSettings.customApi
+                editingApi = false
+            },
+        )
+    }
+}
+
+/** 弹幕接口地址输入框。单独开 Dialog 窗口，遥控器焦点与返回键不会落到下层页面。 */
+@Composable
+private fun ApiInputDialog(initial: String, onDismiss: () -> Unit, onSave: (String) -> Unit) {
+    var text by remember { mutableStateOf(TextFieldValue(initial, TextRange(initial.length))) }
+    val inputFocus = remember { FocusRequester() }
+    val focusManager = LocalFocusManager.current
+
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        LaunchedEffect(Unit) { runCatching { inputFocus.requestFocus() } }
+        Column(
+            modifier = Modifier
+                .fillMaxWidth(0.7f)
+                .background(QuarkColors.Surface, RoundedCornerShape(20.dp))
+                .border(1.dp, QuarkColors.Divider, RoundedCornerShape(20.dp))
+                .padding(28.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            PanelTitle("弹幕接口地址", color = QuarkColors.TextPrimary)
+            Text(
+                "兼容弹弹play的接口（如自建 danmu_api）：https://域名/TOKEN。留空则用内置接口。",
+                color = QuarkColors.TextSecondary,
+                style = MaterialTheme.typography.labelSmall,
+            )
+            OutlinedTextField(
+                value = text,
+                onValueChange = { text = it },
+                singleLine = true,
+                placeholder = { Text("例如 http://192.168.1.2:9321/TOKEN") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { onSave(text.text) }),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedTextColor = Color.White,
+                    unfocusedTextColor = Color.White,
+                    cursorColor = QuarkColors.Primary,
+                    focusedBorderColor = QuarkColors.Primary,
+                    unfocusedBorderColor = QuarkColors.TextSecondary,
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .focusRequester(inputFocus)
+                    // 单行输入框会吞掉遥控器下键，手动把焦点移到按钮上
+                    .onPreviewKeyEvent {
+                        if (it.key == Key.DirectionDown && it.type == KeyEventType.KeyDown) {
+                            focusManager.moveFocus(FocusDirection.Down)
+                        } else false
+                    },
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                SegChip("保存", false) { onSave(text.text) }
+                SegChip("清空", false) { text = TextFieldValue("") }
+                SegChip("取消", false, onDismiss)
+            }
         }
     }
 }

@@ -63,6 +63,7 @@ object DanmakuApi {
     private fun normalizeBaseUrl(url: String): String {
         var u = url.trim()
         while (u.endsWith("/")) u = u.dropLast(1)
+        u = u.removeSuffix("/api/v2")
         if (u.endsWith("/87654321")) u = u.dropLast("/87654321".length)
         return u
     }

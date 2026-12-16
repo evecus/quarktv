@@ -33,6 +33,7 @@ object DanmuSettings {
     private const val K_TOP_MARGIN_PX = "danmu_top_margin_px"
     private const val K_RANDOM_COLOR = "danmu_random_color"
     private const val K_CUSTOM_API = "danmu_api"
+    private const val K_LAST_API = "danmu_api_last"
 
     val PALETTE = intArrayOf(
         0xFFFFFFFF.toInt(), 0xFF70F3FF.toInt(), 0xFF44CEF6.toInt(), 0xFF3EEDE7.toInt(),
@@ -53,6 +54,8 @@ object DanmuSettings {
     @Volatile var topMarginPx: Int = 40; private set
     @Volatile var randomColor: Boolean = false; private set
     @Volatile var customApi: String = ""; private set
+    /** 最近一次填写的自定义地址：切回内置后再编辑时预填，免得用遥控器重输。 */
+    @Volatile var lastCustomApi: String = ""; private set
 
     /** 设置变更版本号：播放页据此重建弹幕区域。 */
     private val _revisionFlow = MutableStateFlow(0)
@@ -71,7 +74,8 @@ object DanmuSettings {
         lineSpacingPx = clampInt(prefs.getInt(K_LINE_SPACING_PX, 8), 0, 32)
         topMarginPx = clampInt(prefs.getInt(K_TOP_MARGIN_PX, 40), 0, 300)
         randomColor = prefs.getBoolean(K_RANDOM_COLOR, false)
-        customApi = prefs.getString(K_CUSTOM_API, "") ?: ""
+        customApi = normalizeApi(prefs.getString(K_CUSTOM_API, "") ?: "")
+        lastCustomApi = prefs.getString(K_LAST_API, customApi) ?: customApi
     }
 
     private fun save() {
@@ -86,6 +90,7 @@ object DanmuSettings {
             putInt(K_TOP_MARGIN_PX, topMarginPx)
             putBoolean(K_RANDOM_COLOR, randomColor)
             putString(K_CUSTOM_API, customApi)
+            putString(K_LAST_API, lastCustomApi)
             apply()
         }
         _revisionFlow.value = _revisionFlow.value + 1
@@ -99,7 +104,22 @@ object DanmuSettings {
     fun setLineSpacingPx(v: Int) { lineSpacingPx = clampInt(v, 0, 32); save() }
     fun setTopMarginPx(v: Int) { topMarginPx = clampInt(v, 0, 300); save() }
     fun setRandomColor(v: Boolean) { randomColor = v; save() }
-    fun setCustomApi(api: String) { customApi = api.trim(); save() }
+    fun setCustomApi(api: String) {
+        customApi = normalizeApi(api)
+        if (customApi.isNotEmpty()) lastCustomApi = customApi
+        save()
+    }
+
+    /** 整理手输地址：全角冒号、末尾斜杠、漏写协议头（IP/localhost 补 http，域名补 https）。 */
+    private fun normalizeApi(raw: String): String {
+        var u = raw.trim().replace('：', ':').trimEnd('/')
+        if (u.isEmpty() || u.equals("http:", true) || u.equals("https:", true)) return ""
+        if (!u.contains("://")) {
+            val local = u.startsWith("localhost") || Regex("""^(\d{1,3}\.){3}\d{1,3}""").containsMatchIn(u)
+            u = (if (local) "http://" else "https://") + u
+        }
+        return u
+    }
 
     fun pickRandomColor(): Int = PALETTE[random.nextInt(PALETTE.size)]
 
