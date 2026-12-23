@@ -38,6 +38,7 @@ fun DanmuSettingsPanel() {
     var alpha by remember { mutableStateOf(DanmuSettings.alpha) }
     var randomColor by remember { mutableStateOf(DanmuSettings.randomColor) }
     var customApi by remember { mutableStateOf(DanmuSettings.customApi) }
+    var editingApi by remember { mutableStateOf(false) }
 
     fun apply(block: () -> Unit) {
         block()
@@ -79,17 +80,25 @@ fun DanmuSettingsPanel() {
             SegChip("内置", customApi.isEmpty()) {
                 apply { DanmuSettings.setCustomApi(""); customApi = "" }
             }
-            SegChip("自定义", customApi.isNotEmpty()) {
-                // 自定义地址用简单输入框不便在 TV 展示，这里保留入口，地址可在 danmu_api 里预置
-                customApi = DanmuSettings.customApi.ifEmpty { "https://" }
-                DanmuSettings.setCustomApi(customApi)
-                DanmakuManager.applySettings()
-            }
+            SegChip("自定义", customApi.isNotEmpty()) { editingApi = true }
         }
-        if (customApi.isNotEmpty() && customApi != "https://") {
+        if (customApi.isNotEmpty()) {
+            // 当前自定义地址；点「自定义」可修改
             Text(customApi, color = QuarkColors.TextSecondary,
                 style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
+    }
+
+    if (editingApi) {
+        DanmuApiDialog(
+            initialUrl = customApi.ifEmpty { DanmuSettings.lastCustomApi },
+            onDismiss = { editingApi = false },
+            onSave = { url ->
+                apply { DanmuSettings.setCustomApi(url) }
+                customApi = url
+                editingApi = false
+            },
+        )
     }
 }
 

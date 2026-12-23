@@ -85,6 +85,7 @@ import master.flame.danmaku.ui.widget.DanmakuView
 fun VideoPlayerScreen(
     client: QuarkTvClient,
     file: QuarkFile,
+    folderName: String,
     linkMethod: String,
     preferredResolution: String,
     onBack: () -> Unit,
@@ -581,7 +582,9 @@ fun VideoPlayerScreen(
         // ── 云搜弹幕 ────────────────────────────────────────────────────────
         if (showDanmuSearch) {
             DanmuSearchDialog(
-                initialWord = DanmuName.title(currentFile.filename),
+                // 剧集通常放在以影视名命名的文件夹里，优先用文件夹名
+                initialWord = if (folderName.isNotBlank()) DanmuName.folderTitle(folderName)
+                    else DanmuName.title(currentFile.filename),
                 episode = DanmuName.episode(currentFile.filename),
                 onDismiss = { showDanmuSearch = false },
                 // 弹窗内已完成选中条目的加载，这里收到可直载的弹幕文本

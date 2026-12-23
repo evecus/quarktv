@@ -5,10 +5,17 @@ object DanmuName {
 
     /** 去掉扩展名与常见质量/来源标记，得到片名。 */
     fun title(fileName: String): String {
-        var s = fileName
         // 去扩展名
-        val dot = s.lastIndexOf('.')
-        if (dot > 0) s = s.substring(0, dot)
+        val dot = fileName.lastIndexOf('.')
+        val base = if (dot > 0) fileName.substring(0, dot) else fileName
+        return clean(base).ifEmpty { fileName.substringBefore('.') }
+    }
+
+    /** 由文件夹名得到片名：文件夹没有扩展名，名称里的「.」不能当扩展名截断。 */
+    fun folderTitle(folderName: String): String = clean(folderName).ifEmpty { folderName.trim() }
+
+    private fun clean(name: String): String {
+        var s = name
         // 去常见画质/来源/编码标记（保留集数段，交给 episode 解析）
         val junk = listOf(
             "1080P", "2160P", "4K", "720P", "蓝光", "国粤双语", "国语", "粤语",
@@ -22,7 +29,7 @@ object DanmuName {
         s = s.replace(Regex("[【\\[]\\s*\\d{1,4}\\s*[】\\]]"), " ")
         // 压缩空格与常见分隔符
         s = s.replace(Regex("[._\\-]+"), " ").replace(Regex("\\s+"), " ").trim()
-        return s.ifEmpty { fileName.substringBefore('.') }
+        return s
     }
 
     /** 提取集数字符串（用于弹幕匹配的 episode 参数）；电影返回空。 */

@@ -68,6 +68,8 @@ fun BrowserScreen(client: QuarkTvClient, session: SessionStore, onLogout: () -> 
         playingVideo != null -> VideoPlayerScreen(
             client = client,
             file = playingVideo!!,
+            // 根目录不是影视文件夹，传空串让播放页退回用文件名
+            folderName = if (stack.size > 1) stack.last().name else "",
             linkMethod = session.linkMethod,
             preferredResolution = session.preferredResolution,
             onBack = { playingVideo = null },

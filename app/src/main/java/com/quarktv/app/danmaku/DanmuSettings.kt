@@ -33,6 +33,7 @@ object DanmuSettings {
     private const val K_TOP_MARGIN_PX = "danmu_top_margin_px"
     private const val K_RANDOM_COLOR = "danmu_random_color"
     private const val K_CUSTOM_API = "danmu_api"
+    private const val K_LAST_CUSTOM_API = "danmu_api_last"
 
     val PALETTE = intArrayOf(
         0xFFFFFFFF.toInt(), 0xFF70F3FF.toInt(), 0xFF44CEF6.toInt(), 0xFF3EEDE7.toInt(),
@@ -53,6 +54,8 @@ object DanmuSettings {
     @Volatile var topMarginPx: Int = 40; private set
     @Volatile var randomColor: Boolean = false; private set
     @Volatile var customApi: String = ""; private set
+    /** 最近一次填写的自定义地址：切回内置接口后保留，下次编辑时预填。 */
+    @Volatile var lastCustomApi: String = ""; private set
 
     /** 设置变更版本号：播放页据此重建弹幕区域。 */
     private val _revisionFlow = MutableStateFlow(0)
@@ -71,7 +74,10 @@ object DanmuSettings {
         lineSpacingPx = clampInt(prefs.getInt(K_LINE_SPACING_PX, 8), 0, 32)
         topMarginPx = clampInt(prefs.getInt(K_TOP_MARGIN_PX, 40), 0, 300)
         randomColor = prefs.getBoolean(K_RANDOM_COLOR, false)
-        customApi = prefs.getString(K_CUSTOM_API, "") ?: ""
+        // 旧版点「自定义」会存下一个空壳 "https://"，按未设置处理
+        customApi = (prefs.getString(K_CUSTOM_API, "") ?: "").takeUnless { it == "https://" } ?: ""
+        lastCustomApi = prefs.getString(K_LAST_CUSTOM_API, "") ?: customApi
+        if (lastCustomApi.isEmpty()) lastCustomApi = customApi
     }
 
     private fun save() {
@@ -86,6 +92,7 @@ object DanmuSettings {
             putInt(K_TOP_MARGIN_PX, topMarginPx)
             putBoolean(K_RANDOM_COLOR, randomColor)
             putString(K_CUSTOM_API, customApi)
+            putString(K_LAST_CUSTOM_API, lastCustomApi)
             apply()
         }
         _revisionFlow.value = _revisionFlow.value + 1
@@ -99,7 +106,11 @@ object DanmuSettings {
     fun setLineSpacingPx(v: Int) { lineSpacingPx = clampInt(v, 0, 32); save() }
     fun setTopMarginPx(v: Int) { topMarginPx = clampInt(v, 0, 300); save() }
     fun setRandomColor(v: Boolean) { randomColor = v; save() }
-    fun setCustomApi(api: String) { customApi = api.trim(); save() }
+    fun setCustomApi(api: String) {
+        customApi = api.trim()
+        if (customApi.isNotEmpty()) lastCustomApi = customApi
+        save()
+    }
 
     fun pickRandomColor(): Int = PALETTE[random.nextInt(PALETTE.size)]
 
