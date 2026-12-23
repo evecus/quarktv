@@ -17,6 +17,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -30,7 +32,7 @@ private val SIZES = listOf(0.8, 1.0, 1.2, 1.5, 2.0)
 
 /** 弹幕设置区（嵌在设置弹窗里）。所有改动立即生效并持久化。 */
 @Composable
-fun DanmuSettingsPanel() {
+fun DanmuSettingsPanel(firstFocus: FocusRequester? = null) {
     var open by remember { mutableStateOf(DanmuSettings.open) }
     var maxLine by remember { mutableStateOf(DanmuSettings.maxLine) }
     var speed by remember { mutableStateOf(DanmuSettings.speed) }
@@ -49,7 +51,10 @@ fun DanmuSettingsPanel() {
         PanelTitle("弹幕设置", color = QuarkColors.TextPrimary)
 
         SettingRow("弹幕开关") {
-            SegChip("开启", open) { apply { DanmuSettings.setOpen(true); open = true } }
+            SegChip(
+                "开启", open,
+                modifier = if (firstFocus != null) Modifier.focusRequester(firstFocus) else Modifier,
+            ) { apply { DanmuSettings.setOpen(true); open = true } }
             SegChip("关闭", !open) { apply { DanmuSettings.setOpen(false); open = false } }
         }
         SettingRow("显示行数") {
@@ -112,9 +117,15 @@ private fun SettingRow(label: String, content: @Composable RowScope.() -> Unit) 
 }
 
 @Composable
-private fun SegChip(text: String, selected: Boolean, onClick: () -> Unit) {
+private fun SegChip(
+    text: String,
+    selected: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
     TvSurface(
         onClick = onClick,
+        modifier = modifier,
         shape = RoundedCornerShape(8.dp),
         containerColor = if (selected) QuarkColors.Primary else QuarkColors.SurfaceHover,
         focusedColor = QuarkColors.Primary,

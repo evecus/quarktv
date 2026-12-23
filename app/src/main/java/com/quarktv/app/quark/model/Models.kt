@@ -40,6 +40,19 @@ data class QuarkFile(
     val isVideo: Boolean get() = !isDir && category == 1
     val isAudio: Boolean get() = !isDir && category == 2
 
+    /** 本地缓存用，字段名与接口一致，可直接用 [from] 读回。 */
+    fun toJson(): JSONObject = JSONObject()
+        .put("fid", fid)
+        .put("parent_fid", parentFid)
+        .put("category", category)
+        .put("filename", filename)
+        .put("size", size)
+        .put("isdir", if (isDir) 1 else 0)
+        .put("duration", duration)
+        .put("created_at", createdAt)
+        .put("updated_at", updatedAt)
+        .put("thumbnail_url", thumbnail)
+
     companion object {
         fun from(o: JSONObject) = QuarkFile(
             fid = o.optString("fid"),

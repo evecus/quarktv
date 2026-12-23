@@ -16,6 +16,8 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -58,6 +60,11 @@ import com.quarktv.app.danmaku.DanmakuManager
 import com.quarktv.app.danmaku.DanmakuLoadResult
 import com.quarktv.app.danmaku.DanmakuLoadStatus
 import com.quarktv.app.danmaku.DanmuName
+import com.quarktv.app.data.DirRepository
+import com.quarktv.app.data.HistoryStore
+import com.quarktv.app.data.resumePosition
+import com.quarktv.app.ui.theme.RequestFocus
+import com.quarktv.app.ui.theme.TvDialog
 import com.quarktv.app.danmaku.DanmuSearchDialog
 import com.quarktv.app.danmaku.DanmuSettings
 import com.quarktv.app.danmaku.DanmuSettingsPanel
@@ -88,6 +95,8 @@ fun VideoPlayerScreen(
     folderName: String,
     linkMethod: String,
     preferredResolution: String,
+    dirs: DirRepository,
+    history: HistoryStore,
     onBack: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -99,8 +108,9 @@ fun VideoPlayerScreen(
     var buffering by remember { mutableStateOf(false) }
     var sourceLabel by remember { mutableStateOf("") }
     var variants by remember { mutableStateOf<List<StreamVariant>>(emptyList()) }
-    var currentUrl by remember { mutableStateOf<String?>(null) }
-    var startAtMs by remember { mutableStateOf(0L) }
+    var source by remember { mutableStateOf<PlaySource?>(null) }
+    // 播放器里当前装载的是哪个文件；切换期间为 null，避免把进度记到别的视频上
+    var playingFile by remember { mutableStateOf<QuarkFile?>(null) }
     var refreshTick by remember { mutableStateOf(0) }
 
     var positionMs by remember { mutableStateOf(0L) }
@@ -137,6 +147,7 @@ fun VideoPlayerScreen(
     val danmuRevision by DanmuSettings.revisionFlow.collectAsState()
 
     val rootFocus = remember { FocusRequester() }
+    val overlayFocus = remember { FocusRequester() }
     val firstBtnFocus = remember { FocusRequester() }
 
     val player = remember {
@@ -144,6 +155,13 @@ fun VideoPlayerScreen(
             .setBufferDurationsMs(30_000, 120_000, 2_500, 5_000)
             .build()
         ExoPlayer.Builder(context).setLoadControl(loadControl).build()
+    }
+
+    fun saveProgress() {
+        val f = playingFile ?: return
+        val dur = player.duration
+        if (dur <= 0) return // 还没加载好，保留原进度
+        history.updateProgress(f.fid, player.currentPosition.coerceIn(0, dur), dur)
     }
 
     DisposableEffect(Unit) {
@@ -162,6 +180,7 @@ fun VideoPlayerScreen(
         }
         player.addListener(listener)
         onDispose {
+            saveProgress()
             player.removeListener(listener)
             player.release()
             DanmakuManager.detachAll()
@@ -175,43 +194,57 @@ fun VideoPlayerScreen(
         error = null
         variants = emptyList()
         sourceLabel = ""
+        val target = currentFile
         withContext(Dispatchers.IO) {
+            var cloudStartMs = 0L
             runCatching {
-                if (linkMethod == "streaming") {
-                    val link = runCatching { client.streamingLink(currentFile.fid) }.getOrNull()
-                    if (link != null) {
-                        variants = link.variants
-                        startAtMs = link.lastPlayTime * 1000
-                        sourceLabel = "转码流"
-                        if (preferredResolution.isEmpty()) link.variants.first()
-                        else link.variants.firstOrNull { it.resolution == preferredResolution }
-                            ?: link.variants.first()
-                    } else {
-                        val dl = client.downloadLink(currentFile.fid)
-                        sourceLabel = "原画直链"
-                        StreamVariant("", dl.url, dl.size, 0, 0, 0)
-                    }
+                val link = if (linkMethod == "streaming") {
+                    runCatching { client.streamingLink(target.fid) }.getOrNull()
+                } else null
+                if (link != null) {
+                    variants = link.variants
+                    cloudStartMs = link.lastPlayTime * 1000
+                    sourceLabel = "转码流"
+                    if (preferredResolution.isEmpty()) link.variants.first()
+                    else link.variants.firstOrNull { it.resolution == preferredResolution }
+                        ?: link.variants.first()
                 } else {
-                    val dl = client.downloadLink(currentFile.fid)
+                    val dl = client.downloadLink(target.fid)
                     sourceLabel = "原画直链"
                     StreamVariant("", dl.url, dl.size, 0, 0, 0)
                 }
-            }.onSuccess { v -> currentUrl = v.url }
-                .onFailure { error = it.message ?: "获取播放链接失败" }
+            }.onSuccess { v ->
+                withContext(Dispatchers.Main) {
+                    // 本机记录优先；没看过的沿用云端进度
+                    val record = history.find(target.fid)
+                    // 进度为 0 的记录（打开后没播起来）不算数
+                    val startMs = record?.takeIf { it.positionMs > 0 }
+                        ?.let { resumePosition(it.positionMs, it.durationMs) }
+                        ?: cloudStartMs
+                    history.touch(target, folderName)
+                    source = PlaySource(target, v.url, startMs)
+                }
+            }.onFailure { error = it.message ?: "获取播放链接失败" }
                 .also { withContext(Dispatchers.Main) { loading = false } }
         }
     }
 
     // ── 播放 ────────────────────────────────────────────────────────────────
-    LaunchedEffect(currentUrl) {
-        val url = currentUrl ?: return@LaunchedEffect
-        val mime = if (url.substringBefore('?').endsWith(".m3u8")) MimeTypes.APPLICATION_M3U8 else null
-        val item = MediaItem.Builder().setUri(url)
-            .apply { if (mime != null) setMimeType(mime) }.build()
-        player.setMediaItem(item, startAtMs)
+    LaunchedEffect(source) {
+        val src = source ?: return@LaunchedEffect
+        player.setMediaItem(mediaItemOf(src.url), src.startMs)
         player.prepare()
         player.playWhenReady = true
+        playingFile = src.file
         paused = false
+    }
+
+    // ── 观看进度定时保存 ────────────────────────────────────────────────────
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(5_000)
+            saveProgress()
+        }
     }
 
     // ── 进度 + 弹幕时间轴同步 ────────────────────────────────────────────────
@@ -240,7 +273,7 @@ fun VideoPlayerScreen(
     // ── 同目录兄弟视频（自然排序）──────────────────────────────────────────
     LaunchedEffect(file.fid) {
         withContext(Dispatchers.IO) {
-            runCatching { client.list(file.parentFid) }
+            runCatching { dirs.list(file.parentFid) }
                 .onSuccess { list ->
                     val vids = list.filter { it.isVideo }
                         .sortedWith { a, b -> naturalCompare(a.filename, b.filename) }
@@ -261,7 +294,8 @@ fun VideoPlayerScreen(
     }
 
     // ── 焦点管理：显示时给首按钮，隐藏时回根容器（保证下键可被捕获）────────
-    LaunchedEffect(showControls) {
+    LaunchedEffect(showControls, showMenu, showDanmuSearch, showDanmuSettings) {
+        if (showMenu || showDanmuSearch || showDanmuSettings) return@LaunchedEffect
         repeat(8) {
             delay(30)
             try {
@@ -277,6 +311,14 @@ fun VideoPlayerScreen(
             delay(1_000)
             showPreview = false
         }
+    }
+
+    fun unload() {
+        saveProgress()
+        playingFile = null
+        source = null
+        player.stop()
+        player.clearMediaItems()
     }
 
     fun togglePlay() {
@@ -325,6 +367,7 @@ fun VideoPlayerScreen(
         if (!siblingsLoaded) return
         val t = currentIndex + delta
         if (t < 0 || t >= siblings.size) return
+        unload()
         currentIndex = t
         currentFile = siblings[t]
         DanmakuManager.reset()
@@ -488,7 +531,7 @@ fun VideoPlayerScreen(
                     CtrlButton("重播", true) {
                         player.seekTo(0); player.play(); paused = false; controlsTick++
                     }
-                    CtrlButton("刷新", true) { refreshTick++; controlsTick++ }
+                    CtrlButton("刷新", true) { unload(); refreshTick++; controlsTick++ }
                     if (variants.size > 1) {
                         CtrlButton("清晰度", true) { showMenu = true }
                     }
@@ -525,8 +568,14 @@ fun VideoPlayerScreen(
 
         // ── 清晰度菜单 ──────────────────────────────────────────────────────
         if (showMenu && variants.isNotEmpty()) {
+            TvDialog(
+                onDismiss = { showMenu = false },
+                contentAlignment = Alignment.BottomEnd,
+                scrim = Color.Transparent,
+            ) {
+            RequestFocus(overlayFocus)
             Box(
-                modifier = Modifier.align(Alignment.BottomEnd).padding(40.dp)
+                modifier = Modifier.padding(40.dp)
                     .clip(RoundedCornerShape(16.dp))
                     .background(QuarkColors.Surface.copy(alpha = 0.96f))
                     .border(1.dp, QuarkColors.Divider, RoundedCornerShape(16.dp))
@@ -536,14 +585,13 @@ fun VideoPlayerScreen(
                     Text("清晰度", color = QuarkColors.TextSecondary,
                         style = MaterialTheme.typography.labelMedium)
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        variants.forEach { v ->
-                            TvSurface(onClick = {
+                        variants.forEachIndexed { i, v ->
+                            TvSurface(
+                                modifier = if (i == 0) Modifier.focusRequester(overlayFocus) else Modifier,
+                                onClick = {
                                 showMenu = false
                                 val pos = player.currentPosition
-                                val mime = if (v.url.substringBefore('?').endsWith(".m3u8")) MimeTypes.APPLICATION_M3U8 else null
-                                val item = MediaItem.Builder().setUri(v.url)
-                                    .apply { if (mime != null) setMimeType(mime) }.build()
-                                player.setMediaItem(item, pos)
+                                player.setMediaItem(mediaItemOf(v.url), pos)
                                 player.prepare(); player.play(); paused = false
                                 controlsTick++
                             }, shape = RoundedCornerShape(8.dp), focusedColor = QuarkColors.Primary) {
@@ -555,21 +603,23 @@ fun VideoPlayerScreen(
                     }
                 }
             }
+            }
         }
 
         // ── 弹幕设置弹层 ────────────────────────────────────────────────────
         if (showDanmuSettings) {
-            Box(Modifier.fillMaxSize().background(Color(0xDD000000)),
-                contentAlignment = Alignment.Center) {
+            TvDialog(onDismiss = { showDanmuSettings = false }, scrim = Color(0xDD000000)) {
+                RequestFocus(overlayFocus)
                 Column(
                     modifier = Modifier.fillMaxWidth(0.7f)
                         .clip(RoundedCornerShape(20.dp))
                         .background(QuarkColors.Surface)
                         .border(1.dp, QuarkColors.Divider, RoundedCornerShape(20.dp))
+                        .verticalScroll(rememberScrollState())
                         .padding(28.dp),
                     verticalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
-                    DanmuSettingsPanel()
+                    DanmuSettingsPanel(firstFocus = overlayFocus)
                     TvSurface(onClick = { showDanmuSettings = false },
                         shape = RoundedCornerShape(8.dp), focusedColor = QuarkColors.Primary) {
                         Text("关闭", modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
@@ -592,6 +642,15 @@ fun VideoPlayerScreen(
             )
         }
     }
+}
+
+/** 一次装载请求。刻意不用 data class：同一地址重新装载也要能触发。 */
+private class PlaySource(val file: QuarkFile, val url: String, val startMs: Long)
+
+private fun mediaItemOf(url: String): MediaItem {
+    val builder = MediaItem.Builder().setUri(url)
+    if (url.substringBefore('?').endsWith(".m3u8")) builder.setMimeType(MimeTypes.APPLICATION_M3U8)
+    return builder.build()
 }
 
 @Composable

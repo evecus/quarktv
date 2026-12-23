@@ -15,7 +15,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -34,12 +33,11 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import com.quarktv.app.ui.theme.PanelTitle
 import com.quarktv.app.ui.theme.QuarkColors
+import com.quarktv.app.ui.theme.RequestFocus
+import com.quarktv.app.ui.theme.TvDialog
 import com.quarktv.app.ui.theme.TvSurface
-import kotlinx.coroutines.delay
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 /** 自定义弹幕接口地址输入框。只有点「保存」且地址合法才会生效，返回键 = 取消。 */
@@ -57,26 +55,16 @@ internal fun DanmuApiDialog(
         var url = input.trim()
         if (url.isNotEmpty() && !url.contains("://")) url = "https://$url"
         when {
-            // network_security_config 禁止明文 HTTP，存了也请求不通
-            url.startsWith("http://", ignoreCase = true) -> error = "暂不支持 http 地址，请使用 https"
-            !url.startsWith("https://", ignoreCase = true) || url.toHttpUrlOrNull() == null ->
+            url.toHttpUrlOrNull() == null ->
                 error = "请输入完整有效的接口地址"
             else -> onSave(url)
         }
     }
 
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
-    ) {
-        // 焦点请求放在弹窗内部，确保输入框已挂载
+    TvDialog(onDismiss = onDismiss) {
+        // 焦点请求放在弹窗内部，使用弹窗自己的窗口状态
         val focusManager = LocalFocusManager.current
-        LaunchedEffect(Unit) {
-            repeat(6) {
-                delay(30)
-                try { inputFocus.requestFocus(); return@LaunchedEffect } catch (_: Exception) {}
-            }
-        }
+        RequestFocus(inputFocus)
 
         Column(
             modifier = Modifier

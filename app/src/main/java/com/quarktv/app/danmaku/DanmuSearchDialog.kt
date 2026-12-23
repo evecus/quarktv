@@ -1,14 +1,11 @@
 package com.quarktv.app.danmaku
 
 import android.widget.Toast
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -33,13 +30,22 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.quarktv.app.ui.theme.PanelTitle
 import com.quarktv.app.ui.theme.QuarkColors
+import com.quarktv.app.ui.theme.RequestFocus
+import com.quarktv.app.ui.theme.TvDialog
 import com.quarktv.app.ui.theme.TvSurface
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -60,22 +66,13 @@ fun DanmuSearchDialog(
     onDismiss: () -> Unit,
     onPicked: (String) -> Unit,
 ) {
-    BackHandler(enabled = true) { onDismiss() }
-
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val inputFocus = remember { FocusRequester() }
+    val searchFocus = remember { FocusRequester() }
     val firstResultFocus = remember { FocusRequester() }
     var input by remember { mutableStateOf(initialWord) }
     var state by remember { mutableStateOf<UiState>(UiState.Idle) }
 
-    // 打开先聚焦输入框；搜索出结果后焦点落到首项（对齐 NovaTV gridView.requestFocus()）
-    LaunchedEffect(Unit) {
-        repeat(6) {
-            delay(30)
-            try { inputFocus.requestFocus(); return@LaunchedEffect } catch (_: Exception) {}
-        }
-    }
     LaunchedEffect(state) {
         val ok = state as? UiState.Ok
         if (ok != null && ok.results.isNotEmpty()) {
@@ -121,10 +118,11 @@ fun DanmuSearchDialog(
         }
     }
 
-    Box(
-        modifier = Modifier.fillMaxSize().background(Color(0xCC000000)),
-        contentAlignment = Alignment.Center,
-    ) {
+    TvDialog(onDismiss = onDismiss) {
+        // 关键词已预填，默认落在「搜索」上，按确定即可搜
+        RequestFocus(searchFocus)
+        val focusManager = LocalFocusManager.current
+
         Column(
             modifier = Modifier
                 .fillMaxWidth(0.8f)
@@ -161,10 +159,16 @@ fun DanmuSearchDialog(
                         focusedPlaceholderColor = QuarkColors.TextSecondary,
                         unfocusedPlaceholderColor = QuarkColors.TextSecondary,
                     ),
-                    modifier = Modifier.weight(1f).focusRequester(inputFocus),
+                    modifier = Modifier.weight(1f).onPreviewKeyEvent { e ->
+                        // 下键离开输入框，避免焦点困在里面
+                        if (e.key != Key.DirectionDown) return@onPreviewKeyEvent false
+                        if (e.type == KeyEventType.KeyDown) focusManager.moveFocus(FocusDirection.Down)
+                        true
+                    },
                 )
                 TvSurface(
                     onClick = { doSearch() },
+                    modifier = Modifier.focusRequester(searchFocus),
                     shape = RoundedCornerShape(8.dp),
                     containerColor = QuarkColors.SurfaceHover,
                     focusedColor = QuarkColors.Primary,
