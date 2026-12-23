@@ -2,14 +2,15 @@ package com.quarktv.app.danmaku
 
 import android.os.Looper
 import android.view.View
-import android.widget.Toast
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
+import master.flame.danmaku.controller.DrawHandler
 import master.flame.danmaku.danmaku.model.BaseDanmaku
+import master.flame.danmaku.danmaku.model.DanmakuTimer
 import master.flame.danmaku.danmaku.model.IDisplayer
 import master.flame.danmaku.danmaku.model.android.DanmakuContext
 import master.flame.danmaku.ui.widget.DanmakuView
@@ -32,7 +33,10 @@ object DanmakuManager {
     private val context: DanmakuContext by lazy { DanmakuContext.create() }
 
     @Volatile private var items: List<DanmuItem> = emptyList()
+    /** 库已异步准备完成，之后才能 start。 */
     private var prepared = false
+    /** 每次重新 prepare / 释放时递增，用于丢弃过期的 prepared 回调。 */
+    private var prepareSeq = 0
     private var started = false
     private var lastPosMs = -1L
     /** 播放器当前是否在播（由 setPlaying 维护，缓冲结束时据此决定是否恢复弹幕）。 */
@@ -46,14 +50,6 @@ object DanmakuManager {
     val attached: Boolean get() = view != null
 
     private fun isMainThread() = Looper.myLooper() == Looper.getMainLooper()
-
-    /** 对齐 NovaTV：仅弹幕开启时提示，避免关闭状态刷屏（前缀与官方一致）。 */
-    private fun toast(msg: String) {
-        if (!DanmuSettings.open) return
-        val ctx = view?.context ?: return
-        val show = { Toast.makeText(ctx, "[弹幕] $msg", Toast.LENGTH_SHORT).show() }
-        if (isMainThread()) show() else view?.post(show)
-    }
 
     // ---------------- 视图生命周期 ----------------
 
@@ -88,11 +84,22 @@ object DanmakuManager {
         if (list.isEmpty() || !DanmuSettings.open) return false
         return try {
             v.release()
-            v.prepare(NovaDanmakuParser(list), context)
-            v.visibility = View.VISIBLE
-            prepared = true
+            prepared = false
             started = false
             lastPosMs = -1
+            val seq = ++prepareSeq
+            // prepare 是异步的，完成时库会把时间轴归零。必须等回调之后再 start，
+            // 否则传给 start 的当前进度会被覆盖，弹幕从 0 开始播。
+            v.setCallback(object : DrawHandler.Callback {
+                override fun prepared() {
+                    v.post { if (view === v && seq == prepareSeq) prepared = true }
+                }
+                override fun updateTimer(timer: DanmakuTimer) {}
+                override fun danmakuShown(danmaku: BaseDanmaku) {}
+                override fun drawingFinished() {}
+            })
+            v.prepare(NovaDanmakuParser(list), context)
+            v.visibility = View.VISIBLE
             true
         } catch (_: Throwable) {
             prepared = false
@@ -172,11 +179,11 @@ object DanmakuManager {
         }
         if (seq != loadSeq) return DanmakuLoadResult.SUPERSEDED
         if (parser == null) {
-            if (!silent) { _status.value = DanmakuLoadStatus.FAILED; toast("加载弹幕失败") }
+            if (!silent) _status.value = DanmakuLoadStatus.FAILED
             return DanmakuLoadResult.FAILED
         }
         if (parser.itemCount <= 0) {
-            if (!silent) { _status.value = DanmakuLoadStatus.NONE; toast("暂无弹幕") }
+            if (!silent) _status.value = DanmakuLoadStatus.NONE
             return DanmakuLoadResult.EMPTY
         }
         var prepareOk = true
@@ -187,7 +194,7 @@ object DanmakuManager {
         }
         if (seq != loadSeq) return DanmakuLoadResult.SUPERSEDED
         if (!prepareOk) {
-            if (!silent) { _status.value = DanmakuLoadStatus.FAILED; toast("加载弹幕失败") }
+            if (!silent) _status.value = DanmakuLoadStatus.FAILED
             return DanmakuLoadResult.FAILED
         }
         _status.value = DanmakuLoadStatus.OK
@@ -215,7 +222,7 @@ object DanmakuManager {
     /**
      * 位置跳变（seek）时对齐库时间轴；首次就绪时 start。
      * 对齐 NovaTV startIfReady：首次才 start（初始化绘制循环），已启动后只 seekTo 重新对齐，
-     * 避免重复 start 重置弹幕计时器；首次启动时提示"加载弹幕成功"。
+     * 避免重复 start 重置弹幕计时器。
      * 关键：常规播放时也必须更新 lastPosMs，否则它停留在旧值，
      * 每隔约 1 秒就会被误判为 seek 而反复调用 seekTo —— 库的 seekTo 会清掉屏上弹幕
      * 并按目标时间重新生成，表现为弹幕在右侧刚出现就被清空、再出现、无限循环。
@@ -230,7 +237,6 @@ object DanmakuManager {
                     v.visibility = View.VISIBLE
                     v.start(positionMs)
                     started = true
-                    toast("加载弹幕成功")
                 } else if (started) {
                     v.seekTo(positionMs)
                 }
@@ -241,7 +247,6 @@ object DanmakuManager {
                 v.start(positionMs)
                 started = true
                 lastPosMs = positionMs
-                toast("加载弹幕成功")
             }
             else -> lastPosMs = positionMs
         }
@@ -250,7 +255,7 @@ object DanmakuManager {
     fun setPlaying(playing: Boolean) {
         this.playing = playing
         val v = view ?: return
-        if (!prepared || !DanmuSettings.open) return
+        if (!started || !DanmuSettings.open) return
         if (playing) v.resume() else v.pause()
     }
 
@@ -259,7 +264,7 @@ object DanmakuManager {
      */
     fun setBuffering(buffering: Boolean) {
         val v = view ?: return
-        if (!prepared || !DanmuSettings.open) return
+        if (!started || !DanmuSettings.open) return
         if (buffering) {
             v.pause()
             v.visibility = View.INVISIBLE
@@ -273,6 +278,7 @@ object DanmakuManager {
 
     private fun releaseView() {
         val v = view ?: return
+        prepareSeq++
         prepared = false
         started = false
         lastPosMs = -1

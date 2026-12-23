@@ -1,5 +1,6 @@
 package com.quarktv.app.ui.player
 
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -58,7 +59,8 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import com.quarktv.app.danmaku.DanmakuManager
 import com.quarktv.app.danmaku.DanmakuLoadResult
-import com.quarktv.app.danmaku.DanmakuLoadStatus
+import com.quarktv.app.danmaku.DanmakuApi
+import com.quarktv.app.danmaku.DanmuSearchResult
 import com.quarktv.app.danmaku.DanmuName
 import com.quarktv.app.data.DirRepository
 import com.quarktv.app.data.HistoryStore
@@ -141,9 +143,8 @@ fun VideoPlayerScreen(
     var siblingsLoaded by remember { mutableStateOf(false) }
 
     // ── 弹幕 ────────────────────────────────────────────────────────────────
-    var danmuStatus by remember { mutableStateOf(DanmakuLoadStatus.IDLE) }
-    // 弹窗内已完成 loadSearchResult，这里收到的是可直接加载的弹幕文本（内联 XML / 地址）
-    var pendingDanmuText by remember { mutableStateOf<String?>(null) }
+    // 云搜里选中、待加载的条目
+    var pendingDanmu by remember { mutableStateOf<DanmuPick?>(null) }
     val danmuRevision by DanmuSettings.revisionFlow.collectAsState()
 
     val rootFocus = remember { FocusRequester() }
@@ -257,15 +258,21 @@ fun VideoPlayerScreen(
         }
     }
 
-    // ── 云搜选中并加载完成 → 载入弹幕文本 ───────────────────────────────────
-    LaunchedEffect(pendingDanmuText) {
-        val text = pendingDanmuText ?: return@LaunchedEffect
-        val result = withContext(Dispatchers.IO) { DanmakuManager.loadSource(text) }
-        danmuStatus = when (result) {
-            DanmakuLoadResult.OK -> DanmakuLoadStatus.OK
-            DanmakuLoadResult.EMPTY -> DanmakuLoadStatus.NONE
-            else -> DanmakuLoadStatus.FAILED
+    // ── 加载云搜选中的弹幕（弹窗已关闭，只提示结果）────────────────────────
+    LaunchedEffect(pendingDanmu) {
+        val pick = pendingDanmu ?: return@LaunchedEffect
+        val result = withContext(Dispatchers.IO) {
+            val text = DanmakuApi.loadSearchResult(pick.result)
+            if (text.isEmpty()) DanmakuLoadResult.FAILED else DanmakuManager.loadSource(text)
         }
+        val message = when (result) {
+            DanmakuLoadResult.OK -> "弹幕加载成功"
+            DanmakuLoadResult.EMPTY -> "该条目暂无弹幕"
+            DanmakuLoadResult.FAILED -> "弹幕加载失败"
+            DanmakuLoadResult.SKIPPED -> "弹幕已关闭，请先开启弹幕"
+            DanmakuLoadResult.SUPERSEDED -> return@LaunchedEffect
+        }
+        Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
     }
 
     LaunchedEffect(danmuRevision) { DanmakuManager.onSettingsChanged(reload = true) }
@@ -371,8 +378,7 @@ fun VideoPlayerScreen(
         currentIndex = t
         currentFile = siblings[t]
         DanmakuManager.reset()
-        danmuStatus = DanmakuLoadStatus.IDLE
-        pendingDanmuText = null
+        pendingDanmu = null // 取消上一个视频还没加载完的弹幕
         refreshTick++
         controlsTick++
     }
@@ -637,12 +643,14 @@ fun VideoPlayerScreen(
                     else DanmuName.title(currentFile.filename),
                 episode = DanmuName.episode(currentFile.filename),
                 onDismiss = { showDanmuSearch = false },
-                // 弹窗内已完成选中条目的加载，这里收到可直载的弹幕文本
-                onPicked = { danmuText -> pendingDanmuText = danmuText },
+                onPicked = { pendingDanmu = DanmuPick(it) },
             )
         }
     }
 }
+
+/** 一次弹幕选择。不用 data class：重选同一条也要重新加载。 */
+private class DanmuPick(val result: DanmuSearchResult)
 
 /** 一次装载请求。刻意不用 data class：同一地址重新装载也要能触发。 */
 private class PlaySource(val file: QuarkFile, val url: String, val startMs: Long)
