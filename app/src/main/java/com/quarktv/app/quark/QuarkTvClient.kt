@@ -66,7 +66,17 @@ class QuarkTvClient(
         .readTimeout(30, TimeUnit.SECONDS)
         .build()
 
+    private val backoff = Backoff()
+
+    // token 续期串行化；失败结果记一小段时间，避免排队的请求挨个再试
+    private val refreshLock = Any()
+    private var refreshFailure: QuarkException? = null
+    private var refreshFailedToken = ""
+    private var refreshFailedAt = 0L
+
     companion object {
+        private const val REFRESH_RETRY_GAP_NANOS = 30_000_000_000L
+
         // 官方 TV App 伪装参数（对齐 util.go 常量）
         const val USER_AGENT =
             "Mozilla/5.0 (Linux; U; Android 13; zh-cn; M2004J7AC Build/UKQ1.231108.001) " +
@@ -106,16 +116,35 @@ class QuarkTvClient(
 
     /**
      * 签名请求核心。自动携带设备参数与 access_token；
-     * token 失效时用 refresh_token 续期并重试一次。
+     * token 失效时用 refresh_token 续期并重试一次；接口报错后按 [Backoff] 冷却。
      */
     @Throws(QuarkException::class)
     fun request(pathname: String, method: String = "GET", query: Map<String, String> = emptyMap(),
                 body: JSONObject? = null, retryOnTokenExpired: Boolean = true): JSONObject {
+        // 扫码轮询在用户确认前本来就会一直报错，不参与退避
+        if (pathname.startsWith("/oauth/")) {
+            return execute(pathname, method, query, body, retryOnTokenExpired)
+        }
+        val key = listOf(pathname, query["method"], query["fid"] ?: query["parent_fid"]).joinToString("|")
+        backoff.check(key)
+        return try {
+            execute(pathname, method, query, body, retryOnTokenExpired)
+                .also { backoff.succeeded(key) }
+        } catch (e: QuarkException) {
+            // 只计接口返回的错误；断网等 IO 异常没到达服务器，不计
+            backoff.failed(key)
+            throw e
+        }
+    }
+
+    private fun execute(pathname: String, method: String, query: Map<String, String>,
+                        body: JSONObject?, retryOnTokenExpired: Boolean): JSONObject {
         val ts = System.currentTimeMillis().toString()
         val url = StringBuilder(conf.api).append(pathname).append('?')
         val allQuery = LinkedHashMap<String, String>()
         allQuery["req_id"] = Sign.reqId(session.deviceId, ts)
-        allQuery["access_token"] = session.accessToken
+        val usedToken = session.accessToken
+        allQuery["access_token"] = usedToken
         allQuery.putAll(deviceParams())
         allQuery.putAll(query)
         allQuery.entries.forEachIndexed { i, (k, v) ->
@@ -146,8 +175,8 @@ class QuarkTvClient(
             val resp = Resp.from(json)
             if (tokenInvalid(resp)) {
                 if (retryOnTokenExpired && session.refreshToken.isNotEmpty()) {
-                    refreshByToken()
-                    return request(pathname, method, query, body, retryOnTokenExpired = false)
+                    refreshIfStale(usedToken)
+                    return execute(pathname, method, query, body, retryOnTokenExpired = false)
                 }
                 throw QuarkException(resp.errorInfo.ifEmpty { "token 已失效，请重新扫码登录" })
             }
@@ -228,9 +257,27 @@ class QuarkTvClient(
         exchangeToken(t, isRefresh = true)
     }
 
-    /** 登录状态校验（对齐 isLogin：/user?method=user_info） */
+    /** 只有当 token 还是出错时用的那个才续期；别的请求已经续过就直接用新的。 */
+    private fun refreshIfStale(usedToken: String) = synchronized(refreshLock) {
+        if (session.accessToken != usedToken) return@synchronized
+        val last = refreshFailure
+        if (last != null && refreshFailedToken == usedToken &&
+            System.nanoTime() - refreshFailedAt < REFRESH_RETRY_GAP_NANOS
+        ) throw last
+        try {
+            refreshByToken()
+            refreshFailure = null
+        } catch (e: QuarkException) {
+            refreshFailure = e
+            refreshFailedToken = usedToken
+            refreshFailedAt = System.nanoTime()
+            throw e
+        }
+    }
+
+    /** 登录状态校验（对齐 isLogin：/user?method=user_info）；access_token 过期会先续期。 */
     fun checkLogin() {
-        request("/user", query = mapOf("method" to "user_info"), retryOnTokenExpired = false)
+        request("/user", query = mapOf("method" to "user_info"))
     }
 
     // ---------------- 文件 ----------------
@@ -260,7 +307,7 @@ class QuarkTvClient(
             val arr = data.optJSONArray("files") ?: break
             for (i in 0 until arr.length()) files.add(QuarkFile.from(arr.getJSONObject(i)))
             val total = data.optLong("total_count", 0)
-            if (pageIndex.toLong() * pageSize >= total || arr.length() == 0) break
+            if (!hasMorePages(files.size, total, arr.length(), pageSize)) break
             pageIndex++
         }
         return files
@@ -324,4 +371,4 @@ class QuarkTvClient(
     }
 }
 
-class QuarkException(message: String) : Exception(message)
+open class QuarkException(message: String) : Exception(message)
