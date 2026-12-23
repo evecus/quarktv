@@ -14,6 +14,7 @@ import com.quarktv.app.data.HistoryStore
 import com.quarktv.app.data.SessionStore
 import com.quarktv.app.danmaku.DanmuSettings
 import com.quarktv.app.quark.QuarkTvClient
+import com.quarktv.app.ui.theme.ExitConfirm
 import com.quarktv.app.ui.theme.QuarkTheme
 import com.quarktv.app.ui.theme.Screen
 import com.quarktv.app.ui.browser.BrowserScreen
@@ -47,6 +48,8 @@ class MainActivity : ComponentActivity() {
         setContent {
             QuarkTheme {
                 Screen {
+                    // 放在页面内容之前，各页面自己的返回处理优先
+                    ExitConfirm(onExit = { finish() })
                     when (val state = loggedIn) {
                         null -> androidx.compose.foundation.layout.Box {}
                         false -> LoginScreen(
