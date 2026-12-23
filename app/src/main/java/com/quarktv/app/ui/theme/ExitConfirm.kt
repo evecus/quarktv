@@ -25,7 +25,7 @@ fun ExitConfirm(onExit: () -> Unit) {
             onExit()
         } else {
             lastBackAt = now
-            Toast.makeText(context, "确定要退出应用吗？再按一次返回键退出", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, "再按一次返回键退出", Toast.LENGTH_SHORT).show()
         }
     }
 }
