@@ -12,7 +12,8 @@ android {
 
     defaultConfig {
         applicationId = "com.quarktv.app"
-        minSdk = 21
+        // 内置弹幕库 com.github.aazz77.danmaku-kotlin:danmaku 的 minSdk 为 24
+        minSdk = 24
         targetSdk = 34
         versionCode = 1
         versionName = "1.0.0"
@@ -110,4 +111,9 @@ dependencies {
 
     // 弹幕渲染（DanmakuFlameMaster，与 ubox/NovaTV 同库）
     implementation("com.github.ctiao:DanmakuFlameMaster:0.9.25")
+    // 内置弹幕库（aazz77/danmaku-kotlin v1.0.0，本地 AAR，不依赖 GitHub/JitPack）
+    // AGPL-3.0：协议与第三方声明见 app/libs/LICENSE-AGPL-3.0.txt、THIRD_PARTY_NOTICES.txt
+    implementation(files("libs/danmaku-v1.0.0.aar"))
+    // files() 不带 POM 传递依赖，需显式补齐运行期依赖
+    implementation("org.brotli:dec:0.1.2")
 }

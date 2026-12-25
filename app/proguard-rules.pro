@@ -12,3 +12,7 @@
 # DanmakuFlameMaster：库内部大量类用于 XML/反射与 JNI，整体保留，避免 R8 剥离后崩溃
 -keep class master.flame.danmaku.** { *; }
 -dontwarn master.flame.danmaku.**
+
+# 内置弹幕库 aazz77/danmaku-kotlin（consumer-rules 已保留，这里再兜底）
+-keep class com.api.danmaku.** { *; }
+-dontwarn org.brotli.**
