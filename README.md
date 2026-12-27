@@ -11,7 +11,7 @@ Kotlin + Jetpack Compose TV + Media3 EXO 单内核，minSdk 24。
   streaming 模式读取 `last_play_time` 云续播
 - **音乐播放**：直链播放，进度/时长显示
 - **弹幕**：播放页「搜弹幕」按钮云搜候选并手动选择（不自动搜，文件名推断偏差大）；
-  渲染用 DanmakuFlameMaster，支持开关/行数/速度/字号/透明度/随机颜色/自定义接口
+  渲染用 DanmakuFlameMaster，支持开关/行数/速度/字号/顶部边距/透明度/随机颜色/自定义接口
 - **设置**：播放方式（原画/转码）、默认清晰度、弹幕设置、退出登录
 
 ## 协议（对齐 OpenList drivers/quark_uc_tv）
@@ -33,7 +33,7 @@ token 换发中转走 `api.extscreen.com/quarkdrive`（extscreen 第三方服务
 | 渲染 | `com.github.ctiao:DanmakuFlameMaster:0.9.25`，视频层上叠加透明 `DanmakuView`，seek/暂停/缓冲与 EXO 时间轴联动 |
 | 数据源 | 内置 [aazz77/danmaku-kotlin](https://github.com/aazz77/danmaku-kotlin) v1.0.0（`app/libs/danmaku-v1.0.0.aar`，**本地 AAR**，构建不依赖 GitHub/JitPack，AGPL-3.0）：腾讯/爱奇艺/优酷/芒果/B站五平台候选搜索、分集展开与弹幕抓取，结果转 bilibili XML 交给原渲染链路；自定义接口仍支持 `{name}/{episode}` 占位、`/danmaku` POST 与旧 `danmu_api` 服务 |
 | 手动搜 | 播放页「搜弹幕」按钮 → 云搜候选列表（展开作品全部分集）→ 点选加载 |
-| 设置 | 设置弹窗内「弹幕设置」区：开关/行数/速度/字号/透明度/随机颜色/内置或自定义接口，改后即时热更新（SharedPreferences 持久化） |
+| 设置 | 设置弹窗内「弹幕设置」区：开关/行数/速度/字号/顶部边距/透明度/随机颜色/内置或自定义接口，改后即时热更新（SharedPreferences 持久化） |
 
 > 内置弹幕库采用 AGPL-3.0，协议全文与第三方声明见 `app/libs/LICENSE-AGPL-3.0.txt`、`app/libs/THIRD_PARTY_NOTICES.txt`。
 > 升级时可重新从 JitPack 下载 `https://jitpack.io/com/github/aazz77/danmaku-kotlin/danmaku/<版本>/danmaku-<版本>.aar` 覆盖 `app/libs/danmaku-v1.0.0.aar`（同步更新文件名与 `build.gradle.kts`），无需改动业务代码。

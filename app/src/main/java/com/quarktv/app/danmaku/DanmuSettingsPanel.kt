@@ -20,6 +20,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.quarktv.app.ui.theme.PanelTitle
@@ -28,7 +29,6 @@ import com.quarktv.app.ui.theme.TvSurface
 
 private val SPEEDS = listOf(2.4, 1.8, 1.5, 1.0)
 private val SPEED_NAMES = listOf("超慢", "慢", "适中", "快")
-private val SIZES = listOf(0.8, 1.0, 1.2, 1.5, 2.0)
 
 /** 弹幕设置区（嵌在设置弹窗里）。所有改动立即生效并持久化。 */
 @Composable
@@ -36,7 +36,8 @@ fun DanmuSettingsPanel(firstFocus: FocusRequester? = null) {
     var open by remember { mutableStateOf(DanmuSettings.open) }
     var maxLine by remember { mutableStateOf(DanmuSettings.maxLine) }
     var speed by remember { mutableStateOf(DanmuSettings.speed) }
-    var size by remember { mutableStateOf(DanmuSettings.sizeScale) }
+    var size by remember { mutableStateOf(DanmuSettings.textSizePx) }
+    var topMargin by remember { mutableStateOf(DanmuSettings.topMarginPx) }
     var alpha by remember { mutableStateOf(DanmuSettings.alpha) }
     var randomColor by remember { mutableStateOf(DanmuSettings.randomColor) }
     var customApi by remember { mutableStateOf(DanmuSettings.customApi) }
@@ -58,8 +59,8 @@ fun DanmuSettingsPanel(firstFocus: FocusRequester? = null) {
             SegChip("关闭", !open) { apply { DanmuSettings.setOpen(false); open = false } }
         }
         SettingRow("显示行数") {
-            listOf(1, 2, 3, 4, 6, 8).forEach { n ->
-                SegChip("$n", maxLine == n) { apply { DanmuSettings.setMaxLine(n); maxLine = n } }
+            Stepper(maxLine, "行", DanmuSettings.LINE_RANGE) {
+                apply { DanmuSettings.setMaxLine(it); maxLine = it }
             }
         }
         SettingRow("滚动速度") {
@@ -68,8 +69,13 @@ fun DanmuSettingsPanel(firstFocus: FocusRequester? = null) {
             }
         }
         SettingRow("字号") {
-            SIZES.forEach { v ->
-                SegChip("${v}x", size == v) { apply { DanmuSettings.setSizeScale(v); size = v } }
+            Stepper(size, "px", DanmuSettings.TEXT_SIZE_RANGE) {
+                apply { DanmuSettings.setTextSizePx(it); size = it }
+            }
+        }
+        SettingRow("顶部边距") {
+            Stepper(topMargin, "px", DanmuSettings.TOP_MARGIN_RANGE, DanmuSettings.TOP_MARGIN_STEP) {
+                apply { DanmuSettings.setTopMarginPx(it); topMargin = it }
             }
         }
         SettingRow("透明度") {
@@ -112,8 +118,33 @@ private fun SettingRow(label: String, content: @Composable RowScope.() -> Unit) 
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
         Text(label, color = QuarkColors.TextSecondary, modifier = Modifier.width(88.dp),
             style = MaterialTheme.typography.labelMedium)
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.weight(1f), content = content)
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.weight(1f),
+            content = content,
+        )
     }
+}
+
+/** 「- 数值 +」调节器。到边界时数值不再变化，按钮保持可聚焦，避免遥控器焦点丢失。 */
+@Composable
+private fun Stepper(
+    value: Int,
+    unit: String,
+    range: IntRange,
+    step: Int = 1,
+    onChange: (Int) -> Unit,
+) {
+    SegChip("  -  ", false) { onChange((value - step).coerceIn(range)) }
+    Text(
+        "$value$unit",
+        color = QuarkColors.TextPrimary,
+        style = MaterialTheme.typography.labelMedium,
+        textAlign = TextAlign.Center,
+        modifier = Modifier.width(72.dp),
+    )
+    SegChip("  +  ", false) { onChange((value + step).coerceIn(range)) }
 }
 
 @Composable

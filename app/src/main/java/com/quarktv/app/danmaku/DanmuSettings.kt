@@ -15,9 +15,9 @@ import kotlin.random.Random
  *   maxLine       → setMaximumLines（1~30，默认 3）
  *   speed         → setScrollSpeedFactor（2.4 超慢 / 1.5 适中 / 1.0 快）
  *   alpha         → setDanmakuTransparency（0.1~1.0，默认 0.9）
- *   sizeScale     → setScaleTextSize（0.4~2.4，默认 1.2）
+ *   textSizePx    → 标准弹幕的字号像素值，换算成 setScaleTextSize（12~120px，步进 1）
  *   lineSpacingPx → setDanmakuMargin（0~32px，默认 8）
- *   topMarginPx   → 弹幕 View 顶部偏移（0~300px，默认 40）
+ *   topMarginPx   → 弹幕 View 顶部偏移（0~500px，步进 10，默认 40）
  *   randomColor   → 随机颜色
  *   customApi     → 自定义弹幕搜索接口（默认空=内置）
  */
@@ -28,12 +28,20 @@ object DanmuSettings {
     private const val K_MAX_LINE = "danmu_max_line"
     private const val K_SPEED = "danmu_speed"
     private const val K_ALPHA = "danmu_alpha"
-    private const val K_SIZE_SCALE = "danmu_size_scale"
+    private const val K_TEXT_SIZE_PX = "danmu_text_size_px"
     private const val K_LINE_SPACING_PX = "danmu_line_spacing_px"
     private const val K_TOP_MARGIN_PX = "danmu_top_margin_px"
     private const val K_RANDOM_COLOR = "danmu_random_color"
     private const val K_CUSTOM_API = "danmu_api"
     private const val K_LAST_CUSTOM_API = "danmu_api_last"
+
+    val LINE_RANGE = 1..30
+    val TEXT_SIZE_RANGE = 12..120
+    val TOP_MARGIN_RANGE = 0..500
+    const val TOP_MARGIN_STEP = 10
+
+    /** B 站弹幕源的标准字号 */
+    private const val SOURCE_TEXT_SIZE = 25f
 
     val PALETTE = intArrayOf(
         0xFFFFFFFF.toInt(), 0xFF70F3FF.toInt(), 0xFF44CEF6.toInt(), 0xFF3EEDE7.toInt(),
@@ -49,7 +57,10 @@ object DanmuSettings {
     @Volatile var maxLine: Int = 3; private set
     @Volatile var speed: Double = 1.5; private set
     @Volatile var alpha: Double = 0.9; private set
-    @Volatile var sizeScale: Double = 1.2; private set
+    @Volatile var textSizePx: Int = 42; private set
+    /** 缩放为 1 时标准弹幕的像素字号，与 NovaDanmakuParser 的算法一致 */
+    private var baseTextPx: Float = SOURCE_TEXT_SIZE
+    val textScale: Float get() = textSizePx / baseTextPx
     @Volatile var lineSpacingPx: Int = 8; private set
     @Volatile var topMarginPx: Int = 40; private set
     @Volatile var randomColor: Boolean = false; private set
@@ -67,12 +78,15 @@ object DanmuSettings {
         if (::prefs.isInitialized) return
         prefs = context.applicationContext.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
         open = prefs.getBoolean(K_OPEN, true)
-        maxLine = clampInt(prefs.getInt(K_MAX_LINE, 3), 1, 30)
+        maxLine = prefs.getInt(K_MAX_LINE, 3).coerceIn(LINE_RANGE)
         speed = prefs.getFloat(K_SPEED, 1.5f).toDouble()
         alpha = clampDouble(prefs.getFloat(K_ALPHA, 0.9f).toDouble(), 0.1, 1.0)
-        sizeScale = clampDouble(prefs.getFloat(K_SIZE_SCALE, 1.2f).toDouble(), 0.4, 2.4)
+        baseTextPx = SOURCE_TEXT_SIZE * maxOf(1.0f, context.resources.displayMetrics.density - 0.6f)
+        // 默认字号为标准弹幕的 1.2 倍，随屏幕密度而定
+        textSizePx = prefs.getInt(K_TEXT_SIZE_PX, (baseTextPx * 1.2f).roundToInt())
+            .coerceIn(TEXT_SIZE_RANGE)
         lineSpacingPx = clampInt(prefs.getInt(K_LINE_SPACING_PX, 8), 0, 32)
-        topMarginPx = clampInt(prefs.getInt(K_TOP_MARGIN_PX, 40), 0, 300)
+        topMarginPx = prefs.getInt(K_TOP_MARGIN_PX, 40).coerceIn(TOP_MARGIN_RANGE)
         randomColor = prefs.getBoolean(K_RANDOM_COLOR, false)
         // 旧版点「自定义」会存下一个空壳 "https://"，按未设置处理
         customApi = (prefs.getString(K_CUSTOM_API, "") ?: "").takeUnless { it == "https://" } ?: ""
@@ -87,7 +101,7 @@ object DanmuSettings {
             putInt(K_MAX_LINE, maxLine)
             putFloat(K_SPEED, speed.toFloat())
             putFloat(K_ALPHA, alpha.toFloat())
-            putFloat(K_SIZE_SCALE, sizeScale.toFloat())
+            putInt(K_TEXT_SIZE_PX, textSizePx)
             putInt(K_LINE_SPACING_PX, lineSpacingPx)
             putInt(K_TOP_MARGIN_PX, topMarginPx)
             putBoolean(K_RANDOM_COLOR, randomColor)
@@ -99,12 +113,12 @@ object DanmuSettings {
     }
 
     fun setOpen(v: Boolean) { open = v; save() }
-    fun setMaxLine(v: Int) { maxLine = clampInt(v, 1, 30); save() }
+    fun setMaxLine(v: Int) { maxLine = v.coerceIn(LINE_RANGE); save() }
     fun setSpeed(v: Double) { speed = round1(clampDouble(v, 0.5, 3.0)); save() }
     fun setAlpha(v: Double) { alpha = round1(clampDouble(v, 0.1, 1.0)); save() }
-    fun setSizeScale(v: Double) { sizeScale = round1(clampDouble(v, 0.4, 2.4)); save() }
+    fun setTextSizePx(v: Int) { textSizePx = v.coerceIn(TEXT_SIZE_RANGE); save() }
     fun setLineSpacingPx(v: Int) { lineSpacingPx = clampInt(v, 0, 32); save() }
-    fun setTopMarginPx(v: Int) { topMarginPx = clampInt(v, 0, 300); save() }
+    fun setTopMarginPx(v: Int) { topMarginPx = v.coerceIn(TOP_MARGIN_RANGE); save() }
     fun setRandomColor(v: Boolean) { randomColor = v; save() }
     fun setCustomApi(api: String) {
         customApi = api.trim()

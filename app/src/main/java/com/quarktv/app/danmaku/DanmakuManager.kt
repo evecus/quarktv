@@ -115,7 +115,7 @@ object DanmakuManager {
         val ctx = context
         ctx.setScrollSpeedFactor(s.speed.toFloat())
             .setDanmakuTransparency(s.alpha.toFloat())
-            .setScaleTextSize(s.sizeScale.toFloat())
+            .setScaleTextSize(s.textScale)
         // 对齐 NovaTV：用 SHADOW 阴影替代 STROKEN 描边，密集弹幕时绘制成本更低、不易卡顿
         ctx.setDanmakuStyle(IDisplayer.DANMAKU_STYLE_SHADOW, 3f)
             .setDanmakuMargin(s.lineSpacingPx)
