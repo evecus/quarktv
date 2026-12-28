@@ -15,7 +15,7 @@ android {
         // 内置弹幕库 com.github.aazz77.danmaku-kotlin:danmaku 的 minSdk 为 24
         minSdk = 24
         targetSdk = 34
-        versionCode = 1
+        versionCode = 100
         versionName = "1.0.0"
         // 体积精简：只保留中文资源（撕掉 80+ 种语言的其他 locale 资源）
         resourceConfigurations += listOf("zh")
