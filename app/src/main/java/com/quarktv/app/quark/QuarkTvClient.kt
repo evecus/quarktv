@@ -6,6 +6,7 @@ import com.quarktv.app.quark.model.Resp
 import com.quarktv.app.quark.model.StreamLink
 import com.quarktv.app.quark.model.StreamVariant
 import com.quarktv.app.quark.model.TokenPair
+import com.quarktv.app.quark.model.UserProfile
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -53,7 +54,7 @@ class QuarkTvClient(
         }
     }
 
-    /** 会话数据提供者：由上层实现（DataStore 持久化） */
+    /** 会话数据提供者：每个账号一份，由上层实现并持久化 */
     interface SessionProvider {
         val deviceId: String            // 稳定设备 ID，首次生成后持久化
         var accessToken: String
@@ -275,10 +276,9 @@ class QuarkTvClient(
         }
     }
 
-    /** 登录状态校验（对齐 isLogin：/user?method=user_info）；access_token 过期会先续期。 */
-    fun checkLogin() {
-        request("/user", query = mapOf("method" to "user_info"))
-    }
+    /** 登录状态校验（对齐 isLogin：/user?method=user_info），顺带返回账号信息；access_token 过期会先续期。 */
+    fun checkLogin(): UserProfile =
+        UserProfile.from(request("/user", query = mapOf("method" to "user_info")))
 
     // ---------------- 文件 ----------------
 

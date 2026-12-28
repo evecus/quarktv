@@ -88,3 +88,19 @@ data class StreamLink(
     val lastPlayTime: Long,   // 秒
     val variants: List<StreamVariant>,
 )
+
+/** 账号信息。字段名按常见写法依次尝试，取不到为空串。 */
+data class UserProfile(val uid: String = "", val name: String = "") {
+    companion object {
+        fun from(json: JSONObject): UserProfile {
+            val data = json.optJSONObject("data") ?: json
+            fun first(vararg keys: String) = keys.firstNotNullOfOrNull { key ->
+                if (data.isNull(key)) null else data.optString(key).trim().ifEmpty { null }
+            }.orEmpty()
+            return UserProfile(
+                uid = first("user_id", "uid", "ucid"),
+                name = first("nickname", "nick_name", "nickName", "user_name", "username"),
+            )
+        }
+    }
+}

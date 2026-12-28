@@ -32,8 +32,8 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import com.quarktv.app.data.SessionStore
 import com.quarktv.app.quark.QuarkTvClient
+import com.quarktv.app.quark.model.UserProfile
 import com.quarktv.app.ui.theme.QuarkColors
 import com.quarktv.app.ui.theme.Screen
 import kotlinx.coroutines.Dispatchers
@@ -47,8 +47,7 @@ import kotlinx.coroutines.withContext
 @Composable
 fun LoginScreen(
     client: QuarkTvClient,
-    session: SessionStore,
-    onLoginSuccess: () -> Unit,
+    onLoginSuccess: (UserProfile) -> Unit,
 ) {
     var qrImage by remember { mutableStateOf<Bitmap?>(null) }
     var status by remember { mutableStateOf("正在获取二维码…") }
@@ -72,7 +71,9 @@ fun LoginScreen(
                     if (!code.isNullOrEmpty()) {
                         withContext(Dispatchers.Main) { status = "登录成功，正在进入…" }
                         client.exchangeToken(code, isRefresh = false)
-                        withContext(Dispatchers.Main) { onLoginSuccess() }
+                        // 账号信息取不到不影响登录
+                        val profile = runCatching { client.checkLogin() }.getOrDefault(UserProfile())
+                        withContext(Dispatchers.Main) { onLoginSuccess(profile) }
                         return@withContext
                     }
                 }

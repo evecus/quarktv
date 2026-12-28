@@ -50,6 +50,7 @@ import com.quarktv.app.quark.QuarkTvClient
 import com.quarktv.app.quark.model.QuarkFile
 import com.quarktv.app.ui.player.AudioPlayerScreen
 import com.quarktv.app.ui.player.VideoPlayerScreen
+import com.quarktv.app.ui.settings.AccountActions
 import com.quarktv.app.ui.settings.SettingsPage
 import com.quarktv.app.ui.theme.QuarkColors
 import com.quarktv.app.ui.theme.RequestFocus
@@ -72,7 +73,7 @@ fun BrowserScreen(
     session: SessionStore,
     dirs: DirRepository,
     history: HistoryStore,
-    onLogout: () -> Unit,
+    account: AccountActions,
 ) {
     val records by history.items.collectAsState()
     // 有观看记录时先进历史页（不产生网盘请求），否则进全部文件
@@ -164,7 +165,7 @@ fun BrowserScreen(
                     focusByFid.clear()
                 },
                 onClearHistory = { history.clear() },
-                onLogout = onLogout,
+                account = account,
             )
         }
     }

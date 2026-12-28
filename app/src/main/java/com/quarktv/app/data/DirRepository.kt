@@ -12,9 +12,9 @@ import java.util.concurrent.ConcurrentHashMap
  * 缓存不过期，靠页面上的「刷新」或设置里的「清除网盘缓存」更新。
  * [list] 会阻塞（网络/磁盘），请在 IO 线程调用。
  */
-class DirRepository(context: Context, private val client: QuarkTvClient) {
+class DirRepository(context: Context, private val client: QuarkTvClient, suffix: String = "") {
 
-    private val dir = File(context.filesDir, "dir_cache")
+    private val dir = File(context.filesDir, "dir_cache$suffix")
     private val memory = ConcurrentHashMap<String, List<QuarkFile>>()
 
     // 清缓存后，清之前发出的请求不再写回

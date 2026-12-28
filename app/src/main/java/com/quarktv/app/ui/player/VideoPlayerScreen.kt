@@ -541,7 +541,6 @@ fun VideoPlayerScreen(
                     CtrlButton("下一集", hasNext, Modifier.focusRequester(firstBtnFocus)) {
                         switchSibling(1)
                     }
-                    CtrlButton("搜弹幕", true) { showDanmuSearch = true; controlsTick++ }
                     CtrlButton("上一集", hasPre) { switchSibling(-1) }
                     CtrlButton("选集", siblings.isNotEmpty()) { showEpisodes = true }
                     CtrlButton("重播", true) {
@@ -553,6 +552,7 @@ fun VideoPlayerScreen(
                     }
                     CtrlButton("倍速 x$speed", true) { cycleSpeed() }
                     CtrlButton("弹幕", true) { showDanmuSettings = true; controlsTick++ }
+                    CtrlButton("搜弹幕", true) { showDanmuSearch = true; controlsTick++ }
                 }
 
                 // 进度条行

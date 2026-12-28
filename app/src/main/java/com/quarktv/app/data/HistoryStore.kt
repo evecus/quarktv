@@ -27,9 +27,9 @@ fun resumePosition(positionMs: Long, durationMs: Long): Long {
 }
 
 /** 本机观看记录，最近观看的排最前，最多保留 [MAX_ITEMS] 条。 */
-class HistoryStore(context: Context) {
+class HistoryStore(context: Context, suffix: String = "") {
 
-    private val target = File(context.filesDir, "watch_history.json")
+    private val target = File(context.filesDir, "watch_history$suffix.json")
     private val writer = Executors.newSingleThreadExecutor()
     private val _items = MutableStateFlow(load())
     val items: StateFlow<List<HistoryItem>> = _items.asStateFlow()

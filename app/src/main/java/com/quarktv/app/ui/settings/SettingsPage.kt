@@ -27,32 +27,49 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.annotation.ExperimentalCoilApi
 import coil.imageLoader
+import com.quarktv.app.data.Account
 import com.quarktv.app.data.SessionStore
+import com.quarktv.app.ui.account.ActionButton
+import com.quarktv.app.ui.account.ConfirmDialog
 import com.quarktv.app.danmaku.DanmuSettingsPanel
 import com.quarktv.app.ui.theme.PanelTitle
 import com.quarktv.app.ui.theme.QuarkColors
 import com.quarktv.app.ui.theme.RequestFocus
 import com.quarktv.app.ui.theme.TvDialog
 import com.quarktv.app.ui.theme.TvSurface
+import com.quarktv.app.ui.theme.requestFocusWhenReady
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** 设置页：播放方式、清晰度、弹幕、清除缓存/记录、退出登录。 */
+/** 设置页需要的账号数据和操作。 */
+class AccountActions(
+    val accounts: List<Account>,
+    val currentId: String,
+    val onSwitch: (Account) -> Unit,
+    val onAdd: () -> Unit,
+    /** 删除账号；传入当前账号即退出登录 */
+    val onRemove: (Account) -> Unit,
+)
+
+/** 设置页：播放方式、清晰度、弹幕、清除缓存/记录、账号管理。 */
 @OptIn(ExperimentalCoilApi::class)
 @Composable
 fun SettingsPage(
     session: SessionStore,
     onClearCache: () -> Unit,
     onClearHistory: () -> Unit,
-    onLogout: () -> Unit,
+    account: AccountActions,
 ) {
     var linkMethod by remember { mutableStateOf(session.linkMethod) }
     var resolution by remember { mutableStateOf(session.preferredResolution) }
     var confirmClearHistory by remember { mutableStateOf(false) }
+    var removing by remember { mutableStateOf<Account?>(null) }
+    val addFocus = remember { FocusRequester() }
     val resolutions = listOf(
         "" to "自动", "low" to "流畅", "normal" to "标清",
         "high" to "高清", "super" to "超清", "2k" to "2K", "4k" to "4K",
@@ -113,7 +130,7 @@ fun SettingsPage(
 
         DanmuSettingsPanel()
 
-        PanelTitle("数据与账号")
+        PanelTitle("数据")
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             ActionButton("清除网盘缓存") {
                 onClearCache()
@@ -127,8 +144,47 @@ fun SettingsPage(
                 }
             }
             ActionButton("清除观看记录") { confirmClearHistory = true }
-            ActionButton("退出登录", onClick = onLogout)
         }
+
+        PanelTitle("账号管理")
+        account.accounts.forEach { item ->
+            val current = item.id == account.currentId
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text(
+                    item.name,
+                    color = QuarkColors.TextPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.width(240.dp),
+                )
+                if (current) {
+                    ActionButton("退出当前账号") { removing = item }
+                } else {
+                    ActionButton("切换") { account.onSwitch(item) }
+                    ActionButton("删除") { removing = item }
+                }
+            }
+        }
+        ActionButton("扫码添加新账号", Modifier.focusRequester(addFocus), onClick = account.onAdd)
+    }
+
+    removing?.let { item ->
+        val current = item.id == account.currentId
+        val action = if (current) "退出" else "删除"
+        ConfirmDialog(
+            text = "$action「${item.name}」？该账号在本机的观看记录和缓存会一并清除。",
+            confirmText = action,
+            onConfirm = {
+                removing = null
+                account.onRemove(item)
+                // 删掉的那一行带走了焦点，挪到添加按钮上
+                if (!current) scope.launch { requestFocusWhenReady(addFocus) }
+            },
+            onDismiss = { removing = null },
+        )
     }
 
     if (confirmClearHistory) {
@@ -157,24 +213,6 @@ fun SettingsPage(
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun ActionButton(text: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    TvSurface(
-        onClick = onClick,
-        modifier = modifier,
-        shape = RoundedCornerShape(8.dp),
-        containerColor = QuarkColors.SurfaceHover,
-        focusedColor = QuarkColors.Primary,
-        focusScale = 1f,
-    ) {
-        Text(
-            text,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-            color = QuarkColors.TextPrimary,
-        )
     }
 }
 
