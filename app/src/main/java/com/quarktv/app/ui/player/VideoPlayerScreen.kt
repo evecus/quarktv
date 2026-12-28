@@ -8,6 +8,7 @@ import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -17,6 +18,9 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -85,7 +89,8 @@ import master.flame.danmaku.ui.widget.DanmakuView
  * 视频播放页（EXO + DanmakuFlameMaster 弹幕），布局对齐 NovaTV OpenList 视频播放页：
  * - 顶部标题栏（文件名）
  * - 中间 loading / 暂停图标 / 快进快退预览浮层
- * - 底部控制条：功能按钮行（下一集 / 上一集 / 重播 / 刷新 / 清晰度 / 倍速 / 弹幕 / 搜弹幕）+ 进度条行
+ * - 底部控制条：功能按钮行（下一集 / 上一集 / 选集 / 重播 / 刷新 / 清晰度 / 倍速 / 弹幕 / 搜弹幕）
+ * - 「选集」按钮打开同文件夹视频列表，点击切换+ 进度条行
  * - 控制条 3 秒无操作自动隐藏；仅下键唤出并把焦点定位到首个按钮
  * - 控制条隐藏时：OK 暂停、左右快进快退预览（长按加速、抬起才 seek）、上键清晰度
  * - 控制条显示时：左右键交还焦点系统做按钮导航
@@ -124,6 +129,7 @@ fun VideoPlayerScreen(
     var showMenu by remember { mutableStateOf(false) }
     var showDanmuSearch by remember { mutableStateOf(false) }
     var showDanmuSettings by remember { mutableStateOf(false) }
+    var showEpisodes by remember { mutableStateOf(false) }
 
     // ── 快进快退预览浮层 ─────────────────────────────────────────────────────
     var showPreview by remember { mutableStateOf(false) }
@@ -293,16 +299,16 @@ fun VideoPlayerScreen(
     }
 
     // ── 控制条 3 秒自动隐藏（弹层打开时不计时）─────────────────────────────
-    LaunchedEffect(showControls, controlsTick, showMenu, showDanmuSearch, showDanmuSettings) {
-        if (showControls && !showMenu && !showDanmuSearch && !showDanmuSettings) {
+    LaunchedEffect(showControls, controlsTick, showMenu, showDanmuSearch, showDanmuSettings, showEpisodes) {
+        if (showControls && !showMenu && !showDanmuSearch && !showDanmuSettings && !showEpisodes) {
             delay(3_000)
             showControls = false
         }
     }
 
     // ── 焦点管理：显示时给首按钮，隐藏时回根容器（保证下键可被捕获）────────
-    LaunchedEffect(showControls, showMenu, showDanmuSearch, showDanmuSettings) {
-        if (showMenu || showDanmuSearch || showDanmuSettings) return@LaunchedEffect
+    LaunchedEffect(showControls, showMenu, showDanmuSearch, showDanmuSettings, showEpisodes) {
+        if (showMenu || showDanmuSearch || showDanmuSettings || showEpisodes) return@LaunchedEffect
         repeat(8) {
             delay(30)
             try {
@@ -370,9 +376,8 @@ fun VideoPlayerScreen(
         controlsTick++
     }
 
-    fun switchSibling(delta: Int) {
+    fun playSibling(t: Int) {
         if (!siblingsLoaded) return
-        val t = currentIndex + delta
         if (t < 0 || t >= siblings.size) return
         unload()
         currentIndex = t
@@ -383,9 +388,12 @@ fun VideoPlayerScreen(
         controlsTick++
     }
 
-    // ── 返回键层级：弹幕设置 → 搜弹幕 → 清晰度 → 控制条 → 退出 ──────────────
+    fun switchSibling(delta: Int) = playSibling(currentIndex + delta)
+
+    // ── 返回键层级：选集 → 弹幕设置 → 搜弹幕 → 清晰度 → 控制条 → 退出 ──────────────
     BackHandler(enabled = true) {
         when {
+            showEpisodes -> showEpisodes = false
             showDanmuSettings -> showDanmuSettings = false
             showDanmuSearch -> showDanmuSearch = false
             showMenu -> showMenu = false
@@ -401,7 +409,7 @@ fun VideoPlayerScreen(
             .focusRequester(rootFocus)
             .focusable()
             .onPreviewKeyEvent { e ->
-                if (showMenu || showDanmuSearch || showDanmuSettings) return@onPreviewKeyEvent false
+                if (showMenu || showDanmuSearch || showDanmuSettings || showEpisodes) return@onPreviewKeyEvent false
                 val down = e.type == KeyEventType.KeyDown
                 if (showControls) {
                     // 控制条显示：所有按键交还焦点系统做按钮导航，任意键续期隐藏计时
@@ -486,7 +494,7 @@ fun VideoPlayerScreen(
         }
 
         // ── 顶部标题栏（向下渐隐遮罩）──────────────────────────────────────
-        if (showControls && !showMenu && !showDanmuSearch && !showDanmuSettings) {
+        if (showControls && !showMenu && !showDanmuSearch && !showDanmuSettings && !showEpisodes) {
             Box(
                 modifier = Modifier.align(Alignment.TopStart).fillMaxWidth()
                     .background(
@@ -514,7 +522,7 @@ fun VideoPlayerScreen(
         }
 
         // ── 底部控制条（向上渐隐遮罩）──────────────────────────────────────
-        if (showControls && !showMenu && !showDanmuSearch && !showDanmuSettings) {
+        if (showControls && !showMenu && !showDanmuSearch && !showDanmuSettings && !showEpisodes) {
             Column(
                 modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth()
                     .background(
@@ -534,6 +542,7 @@ fun VideoPlayerScreen(
                         switchSibling(1)
                     }
                     CtrlButton("上一集", hasPre) { switchSibling(-1) }
+                    CtrlButton("选集", siblings.isNotEmpty()) { showEpisodes = true }
                     CtrlButton("重播", true) {
                         player.seekTo(0); player.play(); paused = false; controlsTick++
                     }
@@ -612,6 +621,23 @@ fun VideoPlayerScreen(
             }
         }
 
+        // ── 选集弹层（同文件夹的视频）──────────────────────────────────────
+        if (showEpisodes && siblings.isNotEmpty()) {
+            EpisodeDialog(
+                videos = siblings,
+                currentIndex = currentIndex,
+                onDismiss = { showEpisodes = false },
+                onPick = { index ->
+                    showEpisodes = false
+                    // 点当前这集只关闭弹窗，不重新加载
+                    if (index != currentIndex) {
+                        showControls = false
+                        playSibling(index)
+                    }
+                },
+            )
+        }
+
         // ── 弹幕设置弹层 ────────────────────────────────────────────────────
         if (showDanmuSettings) {
             TvDialog(onDismiss = { showDanmuSettings = false }, scrim = Color(0xDD000000)) {
@@ -645,6 +671,68 @@ fun VideoPlayerScreen(
                 onDismiss = { showDanmuSearch = false },
                 onPicked = { pendingDanmu = DanmuPick(it) },
             )
+        }
+    }
+}
+
+/** 选集弹层：右侧列表，打开时定位并聚焦到正在播放的视频。 */
+@Composable
+private fun EpisodeDialog(
+    videos: List<QuarkFile>,
+    currentIndex: Int,
+    onDismiss: () -> Unit,
+    onPick: (Int) -> Unit,
+) {
+    val focus = remember { FocusRequester() }
+    val target = currentIndex.coerceIn(0, videos.lastIndex)
+    // 当前项上方留两条，方便看到前后剧集
+    val listState = rememberLazyListState(initialFirstVisibleItemIndex = (target - 2).coerceAtLeast(0))
+
+    TvDialog(onDismiss = onDismiss, contentAlignment = Alignment.CenterEnd, scrim = Color(0x66000000)) {
+        RequestFocus(focus)
+        Column(
+            modifier = Modifier
+                .fillMaxWidth(0.45f)
+                .fillMaxHeight()
+                .background(QuarkColors.Surface.copy(alpha = 0.96f))
+                .padding(horizontal = 20.dp, vertical = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text("选集（${videos.size}）", color = QuarkColors.TextPrimary,
+                style = MaterialTheme.typography.titleMedium)
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.weight(1f),
+                contentPadding = PaddingValues(4.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                itemsIndexed(videos, key = { _, v -> v.fid }) { i, video ->
+                    val playing = i == currentIndex
+                    TvSurface(
+                        onClick = { onPick(i) },
+                        modifier = Modifier.fillMaxWidth()
+                            .then(if (i == target) Modifier.focusRequester(focus) else Modifier),
+                        shape = RoundedCornerShape(10.dp),
+                        containerColor = if (playing) QuarkColors.Primary else QuarkColors.SurfaceHover,
+                        focusedColor = QuarkColors.Primary,
+                        focusScale = 1f,
+                    ) {
+                        Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+                            Text(video.filename, color = Color.White, maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                style = MaterialTheme.typography.labelLarge)
+                            val info = listOfNotNull(
+                                if (playing) "正在播放" else null,
+                                if (video.duration > 0) formatDuration(video.duration) else null,
+                            ).joinToString(" · ")
+                            if (info.isNotEmpty()) {
+                                Text(info, color = Color.White.copy(alpha = 0.7f),
+                                    style = MaterialTheme.typography.labelSmall)
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }
