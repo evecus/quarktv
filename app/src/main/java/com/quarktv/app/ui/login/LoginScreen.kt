@@ -1,5 +1,7 @@
 package com.quarktv.app.ui.login
 
+import com.quarktv.app.ui.theme.isPhone
+import androidx.compose.ui.platform.LocalContext
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.Base64
@@ -55,6 +57,10 @@ fun LoginScreen(
     var qrImage by remember { mutableStateOf<Bitmap?>(null) }
     var status by remember { mutableStateOf("正在获取二维码…") }
 
+    // 手机屏幕矮，缩小二维码和间距，保证整屏放得下、能直接截图
+    val context = LocalContext.current
+    val phone = remember(context) { context.isPhone() }
+
     LaunchedEffect(Unit) {
         withContext(Dispatchers.IO) {
             runCatching {
@@ -93,8 +99,8 @@ fun LoginScreen(
     ) {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(28.dp),
-            modifier = Modifier.avoidSystemBars().verticalScroll(rememberScrollState()).padding(48.dp),
+            verticalArrangement = Arrangement.spacedBy(if (phone) 12.dp else 28.dp),
+            modifier = Modifier.avoidSystemBars().verticalScroll(rememberScrollState()).padding(if (phone) 16.dp else 48.dp),
         ) {
             // 品牌区：夸克蓝圆点 + 标题
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -116,7 +122,7 @@ fun LoginScreen(
             // 二维码卡片：Surface 底色 + 细描边 + 更大圆角
             Box(
                 modifier = Modifier
-                    .size(420.dp)
+                    .size(if (phone) 240.dp else 420.dp)
                     .clip(RoundedCornerShape(20.dp))
                     .background(QuarkColors.Surface)
                     .border(1.dp, QuarkColors.Divider, RoundedCornerShape(20.dp)),
@@ -128,7 +134,7 @@ fun LoginScreen(
                         bitmap = bmp.asImageBitmap(),
                         contentDescription = "登录二维码",
                         contentScale = ContentScale.Fit,
-                        modifier = Modifier.size(372.dp).padding(0.dp),
+                        modifier = Modifier.size(if (phone) 216.dp else 372.dp),
                     )
                 } else {
                     CircularProgressIndicator(color = QuarkColors.Primary)

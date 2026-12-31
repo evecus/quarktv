@@ -33,6 +33,27 @@ fun Context.isTouchDevice(): Boolean {
         pm.hasSystemFeature(PackageManager.FEATURE_TOUCHSCREEN)
 }
 
+/** 手机：触屏且短边不足 600dp。 */
+fun Context.isPhone(): Boolean {
+    val m = resources.displayMetrics
+    return isTouchDevice() && minOf(m.widthPixels, m.heightPixels) / m.density < 600f
+}
+
+/**
+ * 手机横屏只有约 400dp 高，直接用 TV 布局会很挤：按比例调低密度，让整个界面（含弹窗）缩小。
+ * 目标画布至少 960×480dp；平板、电视原样返回。
+ */
+fun Context.fitPhoneDensity(): Context {
+    if (!isPhone()) return this
+    val m = resources.displayMetrics
+    val long = maxOf(m.widthPixels, m.heightPixels) / m.density
+    val short = minOf(m.widthPixels, m.heightPixels) / m.density
+    val scale = minOf(1f, long / 960f, short / 480f)
+    val config = Configuration(resources.configuration)
+    config.densityDpi = (config.densityDpi * scale).toInt()
+    return createConfigurationContext(config)
+}
+
 @Composable
 fun rememberIsTouch(): Boolean {
     val context = LocalContext.current

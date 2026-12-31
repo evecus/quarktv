@@ -1,5 +1,7 @@
 package com.quarktv.app
 
+import android.content.Context
+import com.quarktv.app.ui.theme.fitPhoneDensity
 import android.graphics.Color
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -71,6 +73,10 @@ class MainActivity : ComponentActivity() {
 
     private var stage by mutableStateOf<Stage>(Stage.Loading())
 
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(newBase.fitPhoneDensity())
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // 平板：自己处理系统栏避让，各页面用 avoidSystemBars()，播放页全屏
@@ -87,7 +93,7 @@ class MainActivity : ComponentActivity() {
         session.loadBlocking()
         accounts = AccountStore(applicationContext)
         accounts.loadBlocking()
-        DanmuSettings.init(applicationContext)
+        DanmuSettings.init(applicationContext.fitPhoneDensity()) // 手机上默认弹幕字号跟着界面缩小
         // 缩略图地址随目录一起缓存，图片下载过一次就用本地的，不按响应头回源
         Coil.setImageLoader(ImageLoader.Builder(applicationContext).respectCacheHeaders(false).build())
 
