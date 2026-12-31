@@ -1,15 +1,21 @@
 package com.quarktv.app.ui.player
 
 import android.widget.Toast
+import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -18,12 +24,13 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -48,11 +55,14 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
@@ -61,25 +71,28 @@ import androidx.media3.common.Player
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
-import com.quarktv.app.danmaku.DanmakuManager
-import com.quarktv.app.danmaku.DanmakuLoadResult
 import com.quarktv.app.danmaku.DanmakuApi
-import com.quarktv.app.danmaku.DanmuSearchResult
+import com.quarktv.app.danmaku.DanmakuLoadResult
+import com.quarktv.app.danmaku.DanmakuManager
 import com.quarktv.app.danmaku.DanmuName
+import com.quarktv.app.danmaku.DanmuSearchDialog
+import com.quarktv.app.danmaku.DanmuSearchResult
+import com.quarktv.app.danmaku.DanmuSettings
+import com.quarktv.app.danmaku.DanmuSettingsPanel
 import com.quarktv.app.data.DirRepository
 import com.quarktv.app.data.HistoryStore
 import com.quarktv.app.data.resumePosition
-import com.quarktv.app.ui.theme.RequestFocus
-import com.quarktv.app.ui.theme.TvDialog
-import com.quarktv.app.danmaku.DanmuSearchDialog
-import com.quarktv.app.danmaku.DanmuSettings
-import com.quarktv.app.danmaku.DanmuSettingsPanel
 import com.quarktv.app.quark.QuarkTvClient
 import com.quarktv.app.quark.model.QuarkFile
 import com.quarktv.app.quark.model.StreamVariant
 import com.quarktv.app.ui.browser.formatDuration
+import com.quarktv.app.ui.theme.FullscreenEffect
 import com.quarktv.app.ui.theme.QuarkColors
+import com.quarktv.app.ui.theme.RequestFocus
+import com.quarktv.app.ui.theme.TvDialog
 import com.quarktv.app.ui.theme.TvSurface
+import com.quarktv.app.ui.theme.blockTaps
+import com.quarktv.app.ui.theme.rememberIsTouch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -141,6 +154,10 @@ fun VideoPlayerScreen(
     var lastSeekKeyTime by remember { mutableStateOf(0L) }
 
     var paused by remember { mutableStateOf(false) }
+    // 触屏：拖动进度条时的位置（0~1），null 表示没在拖
+    var scrub by remember { mutableStateOf<Float?>(null) }
+    val touch = rememberIsTouch()
+    FullscreenEffect()
     var speed by remember { mutableStateOf(1.0f) }
 
     // ── 同目录上一集/下一集 ──────────────────────────────────────────────────
@@ -192,6 +209,22 @@ fun VideoPlayerScreen(
             player.release()
             DanmakuManager.detachAll()
             DanmakuManager.reset()
+        }
+    }
+
+    // 平板按 Home / 锁屏后不在后台继续出声
+    if (touch) {
+        DisposableEffect(Unit) {
+            val lifecycle = (context as? ComponentActivity)?.lifecycle
+            val observer = LifecycleEventObserver { _, event ->
+                if (event == Lifecycle.Event.ON_STOP) {
+                    saveProgress()
+                    player.pause()
+                    paused = true
+                }
+            }
+            lifecycle?.addObserver(observer)
+            onDispose { lifecycle?.removeObserver(observer) }
         }
     }
 
@@ -298,10 +331,10 @@ fun VideoPlayerScreen(
         }
     }
 
-    // ── 控制条 3 秒自动隐藏（弹层打开时不计时）─────────────────────────────
-    LaunchedEffect(showControls, controlsTick, showMenu, showDanmuSearch, showDanmuSettings, showEpisodes) {
-        if (showControls && !showMenu && !showDanmuSearch && !showDanmuSettings && !showEpisodes) {
-            delay(3_000)
+    // ── 控制条自动隐藏：遥控器 3 秒，触屏 5 秒（弹层打开、拖进度时不计时）─────────────────────────────
+    LaunchedEffect(showControls, controlsTick, showMenu, showDanmuSearch, showDanmuSettings, showEpisodes, scrub != null) {
+        if (showControls && scrub == null && !showMenu && !showDanmuSearch && !showDanmuSettings && !showEpisodes) {
+            delay(if (touch) 5_000 else 3_000)
             showControls = false
         }
     }
@@ -362,6 +395,41 @@ fun VideoPlayerScreen(
         if (!seekActive) return
         player.seekTo(previewTargetMs)
         if (!player.isPlaying) player.play()
+        seekActive = false
+        seekOffset = 0L
+        previewTick++
+    }
+
+    // ── 触屏操作 ──
+    fun seekBy(deltaMs: Long) {
+        val dur = player.duration
+        if (dur <= 0) return
+        val target = (player.currentPosition + deltaMs).coerceIn(0, dur)
+        player.seekTo(target)
+        previewTargetMs = target
+        previewDir = if (deltaMs > 0) 1 else -1
+        showPreview = true
+        previewTick++
+        controlsTick++
+    }
+
+    /** 画面上横向滑动：滑满一屏约 2 分钟，抬手才跳转。 */
+    fun dragSeek(deltaFraction: Float) {
+        val dur = player.duration
+        if (dur <= 0) return
+        if (!seekActive) {
+            seekActive = true
+            seekOffset = 0L
+        }
+        seekOffset += (deltaFraction * 120_000).toLong()
+        previewTargetMs = (player.currentPosition + seekOffset).coerceIn(0, dur)
+        previewDir = if (seekOffset >= 0) 1 else -1
+        showPreview = true
+    }
+
+    fun dragSeekEnd(commit: Boolean) {
+        if (!seekActive) return
+        if (commit) player.seekTo(previewTargetMs)
         seekActive = false
         seekOffset = 0L
         previewTick++
@@ -450,6 +518,37 @@ fun VideoPlayerScreen(
             modifier = Modifier.fillMaxSize().offset(y = topMarginDp),
         )
 
+        // ── 触屏手势层：单击显隐控制条，双击暂停/快进退，横滑调进度 ──
+        if (touch) {
+            Box(
+                Modifier.fillMaxSize()
+                    .pointerInput(Unit) {
+                        detectTapGestures(
+                            onTap = {
+                                showControls = !showControls
+                                controlsTick++
+                            },
+                            onDoubleTap = { offset ->
+                                when {
+                                    offset.x < size.width / 3f -> seekBy(-10_000)
+                                    offset.x > size.width * 2f / 3f -> seekBy(10_000)
+                                    else -> togglePlay()
+                                }
+                            },
+                        )
+                    }
+                    .pointerInput(Unit) {
+                        detectHorizontalDragGestures(
+                            onDragEnd = { dragSeekEnd(commit = true) },
+                            onDragCancel = { dragSeekEnd(commit = false) },
+                        ) { change, amount ->
+                            change.consume()
+                            dragSeek(amount / size.width)
+                        }
+                    },
+            )
+        }
+
         // ── 中间 loading / 暂停图标 ─────────────────────────────────────────
         if (loading) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -465,7 +564,8 @@ fun VideoPlayerScreen(
             }
         } else if (paused && !showControls && !showPreview) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text("▶", color = Color.White.copy(alpha = 0.85f), style = MaterialTheme.typography.displayLarge)
+                if (touch) RoundButton("▶", 96.dp) { togglePlay() }
+                else Text("▶", color = Color.White.copy(alpha = 0.85f), style = MaterialTheme.typography.displayLarge)
             }
         }
 
@@ -503,9 +603,13 @@ fun VideoPlayerScreen(
                             1f to Color.Transparent,
                         ),
                     )
+                    .then(if (touch) Modifier.blockTaps().windowInsetsPadding(WindowInsets.displayCutout) else Modifier)
                     .padding(horizontal = 40.dp, vertical = 20.dp),
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (touch) {
+                        CtrlButton("← 返回", true, Modifier.padding(end = 20.dp)) { onBack() }
+                    }
                     Box(
                         modifier = Modifier
                             .width(4.dp)
@@ -521,6 +625,21 @@ fun VideoPlayerScreen(
             }
         }
 
+        // ── 触屏中央按钮：后退 / 播放暂停 / 前进 ──
+        if (touch && showControls && !loading && !buffering && error == null && !showPreview &&
+            !showMenu && !showDanmuSearch && !showDanmuSettings && !showEpisodes
+        ) {
+            Row(
+                modifier = Modifier.align(Alignment.Center),
+                horizontalArrangement = Arrangement.spacedBy(56.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                RoundButton("-10s", 76.dp) { seekBy(-10_000) }
+                RoundButton(if (paused) "▶" else "❚❚", 96.dp) { togglePlay(); controlsTick++ }
+                RoundButton("+10s", 76.dp) { seekBy(10_000) }
+            }
+        }
+
         // ── 底部控制条（向上渐隐遮罩）──────────────────────────────────────
         if (showControls && !showMenu && !showDanmuSearch && !showDanmuSettings && !showEpisodes) {
             Column(
@@ -531,11 +650,16 @@ fun VideoPlayerScreen(
                             1f to Color(0xE6000000),
                         ),
                     )
+                    .then(if (touch) Modifier.blockTaps().windowInsetsPadding(WindowInsets.displayCutout) else Modifier)
                     .padding(horizontal = 40.dp, vertical = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 // 功能按钮行
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(
+                    // 窄一些的屏幕上按钮可左右滑动
+                    modifier = if (touch) Modifier.horizontalScroll(rememberScrollState()) else Modifier,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
                     val hasNext = siblingsLoaded && currentIndex >= 0 && currentIndex < siblings.size - 1
                     val hasPre = siblingsLoaded && currentIndex > 0
                     CtrlButton("下一集", hasNext, Modifier.focusRequester(firstBtnFocus)) {
@@ -557,23 +681,41 @@ fun VideoPlayerScreen(
 
                 // 进度条行
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                    Text(formatDuration(positionMs / 1000), color = Color.White,
+                    val shownMs = scrub?.let { (it * durationMs).toLong() } ?: positionMs
+                    val fraction = if (durationMs > 0) (shownMs.toFloat() / durationMs).coerceIn(0f, 1f) else 0f
+                    Text(formatDuration(shownMs / 1000), color = Color.White,
                         style = MaterialTheme.typography.labelMedium)
-                    Box(
-                        modifier = Modifier.weight(1f).height(8.dp)
-                            .padding(horizontal = 16.dp)
-                            .clip(RoundedCornerShape(4.dp))
-                            .background(Color.White.copy(alpha = 0.22f)),
-                    ) {
-                        val fraction = if (durationMs > 0) (positionMs.toFloat() / durationMs).coerceIn(0f, 1f) else 0f
-                        Box(
-                            Modifier.fillMaxWidth(fraction).fillMaxHeight()
-                                .background(
-                                    Brush.horizontalGradient(
-                                        listOf(QuarkColors.Primary, QuarkColors.FocusBorder),
-                                    ),
-                                ),
+                    if (touch) {
+                        TouchSeekBar(
+                            fraction = fraction,
+                            onScrub = { if (durationMs > 0) scrub = it },
+                            onCommit = {
+                                if (durationMs > 0) {
+                                    positionMs = (it * durationMs).toLong()
+                                    player.seekTo(positionMs)
+                                }
+                                scrub = null
+                                controlsTick++
+                            },
+                            onCancel = { scrub = null },
+                            modifier = Modifier.weight(1f).padding(horizontal = 16.dp),
                         )
+                    } else {
+                        Box(
+                            modifier = Modifier.weight(1f).height(8.dp)
+                                .padding(horizontal = 16.dp)
+                                .clip(RoundedCornerShape(4.dp))
+                                .background(Color.White.copy(alpha = 0.22f)),
+                        ) {
+                            Box(
+                                Modifier.fillMaxWidth(fraction).fillMaxHeight()
+                                    .background(
+                                        Brush.horizontalGradient(
+                                            listOf(QuarkColors.Primary, QuarkColors.FocusBorder),
+                                        ),
+                                    ),
+                            )
+                        }
                     }
                     Text(formatDuration(durationMs / 1000), color = Color.White,
                         style = MaterialTheme.typography.labelMedium)
@@ -764,7 +906,7 @@ private fun CtrlButton(
         focusedColor = QuarkColors.Primary,
         focusScale = 1.08f,
     ) {
-        Text(text, modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp),
+        Text(text, modifier = Modifier.padding(horizontal = 16.dp, vertical = if (rememberIsTouch()) 14.dp else 9.dp),
             color = Color.White, style = MaterialTheme.typography.labelMedium)
     }
 }

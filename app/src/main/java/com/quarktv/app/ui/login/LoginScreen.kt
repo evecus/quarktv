@@ -13,8 +13,10 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -36,6 +38,7 @@ import com.quarktv.app.quark.QuarkTvClient
 import com.quarktv.app.quark.model.UserProfile
 import com.quarktv.app.ui.theme.QuarkColors
 import com.quarktv.app.ui.theme.Screen
+import com.quarktv.app.ui.theme.avoidSystemBars
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -77,7 +80,7 @@ fun LoginScreen(
                         return@withContext
                     }
                 }
-                withContext(Dispatchers.Main) { status = "二维码已过期，请按返回键重试" }
+                withContext(Dispatchers.Main) { status = "二维码已过期，请返回后重试" }
             }.onFailure { e ->
                 withContext(Dispatchers.Main) { status = "登录失败：${e.message}" }
             }
@@ -91,7 +94,7 @@ fun LoginScreen(
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(28.dp),
-            modifier = Modifier.padding(48.dp),
+            modifier = Modifier.avoidSystemBars().verticalScroll(rememberScrollState()).padding(48.dp),
         ) {
             // 品牌区：夸克蓝圆点 + 标题
             Row(verticalAlignment = Alignment.CenterVertically) {

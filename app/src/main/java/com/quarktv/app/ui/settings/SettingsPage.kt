@@ -31,16 +31,17 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.annotation.ExperimentalCoilApi
 import coil.imageLoader
+import com.quarktv.app.danmaku.DanmuSettingsPanel
 import com.quarktv.app.data.Account
 import com.quarktv.app.data.SessionStore
 import com.quarktv.app.ui.account.ActionButton
 import com.quarktv.app.ui.account.ConfirmDialog
-import com.quarktv.app.danmaku.DanmuSettingsPanel
 import com.quarktv.app.ui.theme.PanelTitle
 import com.quarktv.app.ui.theme.QuarkColors
 import com.quarktv.app.ui.theme.RequestFocus
 import com.quarktv.app.ui.theme.TvDialog
 import com.quarktv.app.ui.theme.TvSurface
+import com.quarktv.app.ui.theme.rememberIsTouch
 import com.quarktv.app.ui.theme.requestFocusWhenReady
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -227,7 +228,7 @@ private fun Chip(text: String, selected: Boolean, onClick: () -> Unit) {
     ) {
         Text(
             text,
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = if (rememberIsTouch()) 11.dp else 6.dp),
             color = Color.White,
             style = MaterialTheme.typography.labelMedium,
         )

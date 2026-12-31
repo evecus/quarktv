@@ -55,6 +55,7 @@ import com.quarktv.app.ui.settings.SettingsPage
 import com.quarktv.app.ui.theme.QuarkColors
 import com.quarktv.app.ui.theme.RequestFocus
 import com.quarktv.app.ui.theme.TvSurface
+import com.quarktv.app.ui.theme.avoidSystemBars
 import com.quarktv.app.ui.theme.requestFocusWhenReady
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -120,7 +121,7 @@ fun BrowserScreen(
         contentFocusPending = true
     }
 
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().avoidSystemBars()) {
         TopTabs(
             selected = tab,
             focus = tabFocus,

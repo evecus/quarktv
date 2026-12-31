@@ -2,6 +2,7 @@ package com.quarktv.app.ui.theme
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Row
@@ -16,6 +17,11 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -23,6 +29,9 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -142,29 +151,51 @@ fun TvSurface(
 ) {
     // 内容色沿用外层 material3 的 LocalContentColor，避免 tv 主题覆盖文字颜色
     val contentColor = LocalContentColor.current
+
+    // tv-material 的 Surface 只响应遥控器按键，触屏点击需要自己补
+    val touch = rememberIsTouch()
+    val click by rememberUpdatedState(onClick)
+    var pressed by remember { mutableStateOf(false) }
+    val tap = if (touch) {
+        Modifier.pointerInput(Unit) {
+            detectTapGestures(
+                onPress = {
+                    pressed = true
+                    tryAwaitRelease()
+                    pressed = false
+                },
+                onTap = { click() },
+            )
+        }
+    } else Modifier
+    // 手指操作时不显示焦点框；接了键盘/遥控器后自动恢复
+    val fingerMode = touch && LocalInputModeManager.current.inputMode == InputMode.Touch
+    val idleColor = if (pressed) focusedColor else containerColor
+    val activeColor = if (fingerMode) idleColor else focusedColor
+
     TvMaterialSurface(
         onClick = onClick,
-        modifier = modifier.onFocusChanged { onFocus(it.isFocused) },
+        modifier = modifier.onFocusChanged { onFocus(it.isFocused) }.then(tap),
         shape = ClickableSurfaceDefaults.shape(shape = shape),
         colors = ClickableSurfaceDefaults.colors(
-            containerColor = containerColor,
+            containerColor = idleColor,
             contentColor = contentColor,
-            focusedContainerColor = focusedColor,
+            focusedContainerColor = activeColor,
             focusedContentColor = contentColor,
             pressedContainerColor = focusedColor,
             pressedContentColor = contentColor,
             disabledContainerColor = containerColor,
             disabledContentColor = contentColor,
         ),
-        scale = ClickableSurfaceDefaults.scale(focusedScale = focusScale),
+        scale = ClickableSurfaceDefaults.scale(focusedScale = if (fingerMode) 1f else focusScale),
         border = ClickableSurfaceDefaults.border(
-            focusedBorder = Border(
+            focusedBorder = if (fingerMode) Border.None else Border(
                 border = BorderStroke(focusBorderWidth, focusBorderColor),
                 shape = shape,
             ),
         ),
         glow = ClickableSurfaceDefaults.glow(
-            focusedGlow = Glow(
+            focusedGlow = if (fingerMode) Glow.None else Glow(
                 elevationColor = focusBorderColor.copy(alpha = 0.4f),
                 elevation = 12.dp,
             ),

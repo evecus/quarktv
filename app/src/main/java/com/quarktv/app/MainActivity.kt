@@ -1,5 +1,6 @@
 package com.quarktv.app
 
+import android.graphics.Color
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -14,26 +15,29 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.core.view.WindowCompat
 import androidx.lifecycle.lifecycleScope
 import coil.Coil
 import coil.ImageLoader
+import com.quarktv.app.danmaku.DanmuSettings
 import com.quarktv.app.data.Account
 import com.quarktv.app.data.AccountStore
 import com.quarktv.app.data.DirRepository
 import com.quarktv.app.data.HistoryStore
 import com.quarktv.app.data.SessionStore
 import com.quarktv.app.data.TokenSession
-import com.quarktv.app.danmaku.DanmuSettings
 import com.quarktv.app.quark.QuarkTvClient
 import com.quarktv.app.quark.model.UserProfile
 import com.quarktv.app.ui.account.AccountPickerScreen
+import com.quarktv.app.ui.browser.BrowserScreen
+import com.quarktv.app.ui.login.LoginScreen
+import com.quarktv.app.ui.settings.AccountActions
 import com.quarktv.app.ui.theme.ExitConfirm
 import com.quarktv.app.ui.theme.QuarkColors
 import com.quarktv.app.ui.theme.QuarkTheme
 import com.quarktv.app.ui.theme.Screen
-import com.quarktv.app.ui.browser.BrowserScreen
-import com.quarktv.app.ui.login.LoginScreen
-import com.quarktv.app.ui.settings.AccountActions
+import com.quarktv.app.ui.theme.avoidSystemBars
+import com.quarktv.app.ui.theme.isTouchDevice
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -69,6 +73,16 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // 平板：自己处理系统栏避让，各页面用 avoidSystemBars()，播放页全屏
+        if (isTouchDevice()) {
+            WindowCompat.setDecorFitsSystemWindows(window, false)
+            window.statusBarColor = Color.TRANSPARENT
+            window.navigationBarColor = Color.TRANSPARENT
+            WindowCompat.getInsetsController(window, window.decorView).apply {
+                isAppearanceLightStatusBars = false
+                isAppearanceLightNavigationBars = false
+            }
+        }
         session = SessionStore(applicationContext)
         session.loadBlocking()
         accounts = AccountStore(applicationContext)
@@ -85,7 +99,7 @@ class MainActivity : ComponentActivity() {
                     ExitConfirm(onExit = { finish() })
                     val list by accounts.accounts.collectAsState()
                     when (val state = stage) {
-                        is Stage.Loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        is Stage.Loading -> Box(Modifier.fillMaxSize().avoidSystemBars(), contentAlignment = Alignment.Center) {
                             Text(state.text, color = QuarkColors.TextSecondary)
                         }
                         is Stage.Picker -> AccountPickerScreen(

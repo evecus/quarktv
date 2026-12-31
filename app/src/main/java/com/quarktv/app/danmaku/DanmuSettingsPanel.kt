@@ -26,6 +26,7 @@ import androidx.compose.ui.unit.dp
 import com.quarktv.app.ui.theme.PanelTitle
 import com.quarktv.app.ui.theme.QuarkColors
 import com.quarktv.app.ui.theme.TvSurface
+import com.quarktv.app.ui.theme.rememberIsTouch
 
 private val SPEEDS = listOf(2.4, 1.8, 1.5, 1.0)
 private val SPEED_NAMES = listOf("超慢", "慢", "适中", "快")
@@ -162,7 +163,7 @@ private fun SegChip(
         focusedColor = QuarkColors.Primary,
         focusScale = 1f,
     ) {
-        Text(text, modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+        Text(text, modifier = Modifier.padding(horizontal = 10.dp, vertical = if (rememberIsTouch()) 10.dp else 5.dp),
             color = Color.White, style = MaterialTheme.typography.labelSmall)
     }
 }

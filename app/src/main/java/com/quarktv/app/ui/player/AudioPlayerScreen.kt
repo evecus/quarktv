@@ -8,6 +8,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -15,6 +17,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -45,8 +48,11 @@ import androidx.media3.exoplayer.ExoPlayer
 import coil.compose.AsyncImage
 import com.quarktv.app.quark.QuarkTvClient
 import com.quarktv.app.quark.model.QuarkFile
+import com.quarktv.app.ui.account.ActionButton
 import com.quarktv.app.ui.browser.formatDuration
+import com.quarktv.app.ui.theme.FullscreenEffect
 import com.quarktv.app.ui.theme.QuarkColors
+import com.quarktv.app.ui.theme.rememberIsTouch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -70,6 +76,9 @@ fun AudioPlayerScreen(
     var loading by remember { mutableStateOf(true) }
     var positionMs by remember { mutableStateOf(0L) }
     var durationMs by remember { mutableStateOf(0L) }
+    var scrub by remember { mutableStateOf<Float?>(null) }
+    val touch = rememberIsTouch()
+    FullscreenEffect()
 
     val player = remember { ExoPlayer.Builder(context).build() }
     DisposableEffect(Unit) {
@@ -151,7 +160,9 @@ fun AudioPlayerScreen(
         )
 
         Row(
-            modifier = Modifier.fillMaxSize().padding(40.dp),
+            modifier = Modifier.fillMaxSize()
+                .then(if (touch) Modifier.windowInsetsPadding(WindowInsets.displayCutout) else Modifier)
+                .padding(40.dp),
         ) {
             // ── 左半：封面 ──────────────────────────────────────────────────
             Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
@@ -218,34 +229,72 @@ fun AudioPlayerScreen(
 
                 // 进度条 + 时间
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                    Text(formatDuration(positionMs / 1000), color = Color.White,
+                    val shownMs = scrub?.let { (it * durationMs).toLong() } ?: positionMs
+                    val fraction = if (durationMs > 0) (shownMs.toFloat() / durationMs).coerceIn(0f, 1f) else 0f
+                    Text(formatDuration(shownMs / 1000), color = Color.White,
                         style = MaterialTheme.typography.labelMedium)
-                    Box(
-                        modifier = Modifier.weight(1f).height(8.dp).padding(horizontal = 16.dp)
-                            .clip(RoundedCornerShape(4.dp))
-                            .background(Color.White.copy(alpha = 0.22f)),
-                    ) {
-                        val fraction = if (durationMs > 0) (positionMs.toFloat() / durationMs).coerceIn(0f, 1f) else 0f
-                        Box(
-                            Modifier.fillMaxWidth(fraction).fillMaxHeight().background(
-                                Brush.horizontalGradient(
-                                    listOf(QuarkColors.Primary, QuarkColors.FocusBorder),
-                                ),
-                            ),
+                    if (touch) {
+                        TouchSeekBar(
+                            fraction = fraction,
+                            onScrub = { if (durationMs > 0) scrub = it },
+                            onCommit = {
+                                if (durationMs > 0) {
+                                    positionMs = (it * durationMs).toLong()
+                                    player.seekTo(positionMs)
+                                }
+                                scrub = null
+                            },
+                            onCancel = { scrub = null },
+                            modifier = Modifier.weight(1f).padding(horizontal = 16.dp),
                         )
+                    } else {
+                        Box(
+                            modifier = Modifier.weight(1f).height(8.dp).padding(horizontal = 16.dp)
+                                .clip(RoundedCornerShape(4.dp))
+                                .background(Color.White.copy(alpha = 0.22f)),
+                        ) {
+                            Box(
+                                Modifier.fillMaxWidth(fraction).fillMaxHeight().background(
+                                    Brush.horizontalGradient(
+                                        listOf(QuarkColors.Primary, QuarkColors.FocusBorder),
+                                    ),
+                                ),
+                            )
+                        }
                     }
                     Text(formatDuration(durationMs / 1000), color = Color.White,
                         style = MaterialTheme.typography.labelMedium)
                 }
 
                 Spacer(Modifier.height(16.dp))
-                Text(
-                    if (paused) "已暂停 · OK 继续" else "播放中 · OK 暂停 · ◀▶ ±10s",
-                    color = Color.White.copy(alpha = 0.5f),
-                    style = MaterialTheme.typography.labelMedium,
-                )
+                if (touch) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(32.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        RoundButton("-10s", 72.dp) {
+                            player.seekTo((player.currentPosition - 10_000).coerceAtLeast(0))
+                        }
+                        RoundButton(if (paused) "▶" else "❚❚", 88.dp) {
+                            paused = !paused
+                            if (paused) player.pause() else player.play()
+                        }
+                        RoundButton("+10s", 72.dp) { player.seekTo(player.currentPosition + 10_000) }
+                    }
+                } else {
+                    Text(
+                        if (paused) "已暂停 · OK 继续" else "播放中 · OK 暂停 · ◀▶ ±10s",
+                        color = Color.White.copy(alpha = 0.5f),
+                        style = MaterialTheme.typography.labelMedium,
+                    )
+                }
             }
         }
         } // end else
+        if (touch) {
+            Box(Modifier.windowInsetsPadding(WindowInsets.displayCutout).padding(24.dp)) {
+                ActionButton("← 返回", onClick = onBack)
+            }
+        }
     }
 }

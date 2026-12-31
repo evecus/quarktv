@@ -30,6 +30,7 @@ import com.quarktv.app.ui.theme.QuarkColors
 import com.quarktv.app.ui.theme.RequestFocus
 import com.quarktv.app.ui.theme.TvDialog
 import com.quarktv.app.ui.theme.TvSurface
+import com.quarktv.app.ui.theme.avoidSystemBars
 
 /** 账号选择页：退出当前账号或登录失效后显示。 */
 @Composable
@@ -46,7 +47,7 @@ fun AccountPickerScreen(
     RequestFocus(addFocus, key = accounts.size)
 
     Column(
-        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(48.dp),
+        modifier = Modifier.fillMaxSize().avoidSystemBars().verticalScroll(rememberScrollState()).padding(48.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
